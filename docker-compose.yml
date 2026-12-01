@@ -1,0 +1,57 @@
+﻿services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-cartoon}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Ð·Ð°Ð´Ð°Ð¹Ñ‚Ðµ POSTGRES_PASSWORD Ð² .env}
+      POSTGRES_DB: ${POSTGRES_DB:-cartoon_studio}
+    ports:
+      # Ð¡Ð»ÑƒÑˆÐ°ÐµÐ¼ Ñ‚Ð¾Ð»ÑŒÐºÐ¾ localhost, Ñ‡Ñ‚Ð¾Ð±Ñ‹ Ð‘Ð” Ð½Ðµ Ð±Ñ‹Ð»Ð° Ð¾Ñ‚ÐºÑ€Ñ‹Ñ‚Ð° Ð½Ð°Ñ€ÑƒÐ¶Ñƒ
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-cartoon} -d ${POSTGRES_DB:-cartoon_studio}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      # ÐŸÐµÑ€ÐµÐ¾Ð¿Ñ€ÐµÐ´ÐµÐ»ÑÐµÐ¼ Ð°Ð´Ñ€ÐµÑÐ° Ð‘Ð”, Ollama Ð¸ Ð¿ÑƒÑ‚Ð¸ Ð¿Ð¾Ð´ Docker-ÑÐµÑ‚ÑŒ (Ñ‚Ñ€ÐµÐ±ÑƒÐµÑ‚ÑÑ psycopg[binary] v3)
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-cartoon}:${POSTGRES_PASSWORD:?Ð·Ð°Ð´Ð°Ð¹Ñ‚Ðµ POSTGRES_PASSWORD Ð² .env}@db:5432/${POSTGRES_DB:-cartoon_studio}
+      OLLAMA_BASE_URL: ${OLLAMA_BASE_URL_DOCKER:-http://host.docker.internal:11434}
+      PROJECTS_DIR: /app/projects
+      STUDIO_DATA_DIR: /app/studio_data
+      OPEN_BROWSER: "false"
+    ports:
+      # ÐžÐ³Ñ€Ð°Ð½Ð¸Ñ‡Ð¸Ð²Ð°ÐµÐ¼ localhost, Ð¿Ð¾ÐºÐ° Ð² Ð¿Ñ€Ð¸Ð»Ð¾Ð¶ÐµÐ½Ð¸Ð¸ Ð½ÐµÑ‚ Ð°Ð²Ñ‚Ð¾Ñ€Ð¸Ð·Ð°Ñ†Ð¸Ð¸
+      - "127.0.0.1:${APP_PORT:-8000}:8000"
+    volumes:
+      - ./projects:/app/projects
+      - ./studio_data:/app/studio_data
+      - whisper_cache:/home/appuser/.cache/huggingface
+    extra_hosts:
+      # Ð”Ð¾ÑÑ‚ÑƒÐ¿ Ð¸Ð· ÐºÐ¾Ð½Ñ‚ÐµÐ¹Ð½ÐµÑ€Ð° Ðº Ollama Ð½Ð° Ñ…Ð¾ÑÑ‚Ðµ (Windows Docker Desktop Ð¸ Linux)
+      - "host.docker.internal:host-gateway"
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      # Ð¡Ñ‚Ñ€Ð¾Ð³Ð°Ñ Ð¿Ñ€Ð¾Ð²ÐµÑ€ÐºÐ° /health (Ð´Ð¾Ð±Ð°Ð²ÑŒ GET /health Ð² app/main.py)
+      test: ["CMD", "curl", "-f", "http://localhost:8000/api/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+
+volumes:
+  postgres_data:
+  whisper_cache:

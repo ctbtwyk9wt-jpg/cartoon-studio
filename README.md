@@ -112,3 +112,17 @@ cartoon_studio/
 ## License
 
 Distributed under the MIT License. See `LICENSE` for details.
+
+## Quick Start with Docker
+
+```bash
+cp .env.example .env
+# Set your own POSTGRES_PASSWORD in .env
+docker compose up --build
+```
+
+Open the studio at `http://localhost:8000` and interactive API docs at `http://localhost:8000/docs`.
+
+### API Preview (Swagger UI)
+
+![Cartoon Studio Swagger UI](docs/swagger-ui.png)
