@@ -1,126 +1,225 @@
-"""SQLite-хранилище для библиотеки героев, проектов и сцен (v2 с миграциями)."""
+"""SQLAlchemy 2.0 storage for characters, projects, and scenes (PostgreSQL + SQLite fallback)."""
 
 from __future__ import annotations
 
-import sqlite3
+import os
 import uuid
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterator
 
+from sqlalchemy import (
+    Float,
+    ForeignKey,
+    Integer,
+    String,
+    Text,
+    create_engine,
+    delete,
+    event,
+    func,
+    select,
+)
+from sqlalchemy.engine import Engine
+from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, sessionmaker
+
 from app.config import DB_PATH
+
+
+class Base(DeclarativeBase):
+    pass
+
+
+class Character(Base):
+    __tablename__ = "characters"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    name: Mapped[str] = mapped_column(Text, nullable=False)
+    visual_prompt: Mapped[str] = mapped_column(Text, nullable=False)
+    style_tag: Mapped[str] = mapped_column(Text, nullable=False, default="", server_default="")
+    voice_note: Mapped[str] = mapped_column(Text, nullable=False, default="", server_default="")
+    created_at: Mapped[str] = mapped_column(Text, nullable=False)
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "id": self.id,
+            "name": self.name,
+            "visual_prompt": self.visual_prompt,
+            "style_tag": self.style_tag,
+            "voice_note": self.voice_note,
+            "created_at": self.created_at,
+        }
+
+
+class Project(Base):
+    __tablename__ = "projects"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    title: Mapped[str] = mapped_column(Text, nullable=False)
+    idea: Mapped[str] = mapped_column(Text, nullable=False, default="", server_default="")
+    format: Mapped[str] = mapped_column(Text, nullable=False, default="shorts", server_default="shorts")
+    music_path: Mapped[str | None] = mapped_column(Text, nullable=True)
+    music_volume: Mapped[float] = mapped_column(Float, nullable=False, default=0.18, server_default="0.18")
+    music_ducking: Mapped[int] = mapped_column(Integer, nullable=False, default=1, server_default="1")
+    subtitles_enabled: Mapped[int] = mapped_column(Integer, nullable=False, default=1, server_default="1")
+    subtitle_mode: Mapped[str] = mapped_column(Text, nullable=False, default="auto", server_default="auto")
+    keep_video_length: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    transition_type: Mapped[str] = mapped_column(Text, nullable=False, default="fade", server_default="fade")
+    transition_duration: Mapped[float] = mapped_column(Float, nullable=False, default=0.4, server_default="0.4")
+    color_preset: Mapped[str] = mapped_column(Text, nullable=False, default="none", server_default="none")
+    lut_path: Mapped[str | None] = mapped_column(Text, nullable=True)
+    logo_path: Mapped[str | None] = mapped_column(Text, nullable=True)
+    logo_position: Mapped[str] = mapped_column(Text, nullable=False, default="top_right", server_default="top_right")
+    logo_opacity: Mapped[float] = mapped_column(Float, nullable=False, default=0.85, server_default="0.85")
+    intro_path: Mapped[str | None] = mapped_column(Text, nullable=True)
+    outro_path: Mapped[str | None] = mapped_column(Text, nullable=True)
+    output_path: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[str] = mapped_column(Text, nullable=False)
+    updated_at: Mapped[str] = mapped_column(Text, nullable=False)
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "id": self.id,
+            "title": self.title,
+            "idea": self.idea,
+            "format": self.format,
+            "music_path": self.music_path,
+            "music_volume": self.music_volume,
+            "music_ducking": self.music_ducking,
+            "subtitles_enabled": self.subtitles_enabled,
+            "subtitle_mode": self.subtitle_mode,
+            "keep_video_length": self.keep_video_length,
+            "transition_type": self.transition_type,
+            "transition_duration": self.transition_duration,
+            "color_preset": self.color_preset,
+            "lut_path": self.lut_path,
+            "logo_path": self.logo_path,
+            "logo_position": self.logo_position,
+            "logo_opacity": self.logo_opacity,
+            "intro_path": self.intro_path,
+            "outro_path": self.outro_path,
+            "output_path": self.output_path,
+            "created_at": self.created_at,
+            "updated_at": self.updated_at,
+        }
+
+
+class Scene(Base):
+    __tablename__ = "scenes"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    project_id: Mapped[str] = mapped_column(
+        String(32),
+        ForeignKey("projects.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    position: Mapped[int] = mapped_column(Integer, nullable=False)
+    character_name: Mapped[str] = mapped_column(Text, nullable=False, default="", server_default="")
+    image_prompt: Mapped[str] = mapped_column(Text, nullable=False, default="", server_default="")
+    motion_prompt: Mapped[str] = mapped_column(Text, nullable=False, default="", server_default="")
+    dialogue: Mapped[str] = mapped_column(Text, nullable=False, default="", server_default="")
+    video_path: Mapped[str | None] = mapped_column(Text, nullable=True)
+    audio_path: Mapped[str | None] = mapped_column(Text, nullable=True)
+    sfx_path: Mapped[str | None] = mapped_column(Text, nullable=True)
+    sfx_volume: Mapped[float] = mapped_column(Float, nullable=False, default=0.65, server_default="0.65")
+    trim_start: Mapped[float] = mapped_column(Float, nullable=False, default=0.0, server_default="0.0")
+    trim_end: Mapped[float] = mapped_column(Float, nullable=False, default=0.0, server_default="0.0")
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "id": self.id,
+            "project_id": self.project_id,
+            "position": self.position,
+            "character_name": self.character_name,
+            "image_prompt": self.image_prompt,
+            "motion_prompt": self.motion_prompt,
+            "dialogue": self.dialogue,
+            "video_path": self.video_path,
+            "audio_path": self.audio_path,
+            "sfx_path": self.sfx_path,
+            "sfx_volume": self.sfx_volume,
+            "trim_start": self.trim_start,
+            "trim_end": self.trim_end,
+        }
+
+
+_ENGINES: dict[str, Engine] = {}
+_SESSIONS: dict[str, sessionmaker[Session]] = {}
 
 
 def _utc_now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
+def resolve_database_url(db_path: Path | None = None) -> str:
+    """Resolve active SQLAlchemy URL.
+
+    If a custom db_path (different from default DB_PATH) is passed (e.g. in unit tests),
+    use SQLite on that path. Otherwise prefer DATABASE_URL env var and fall back to SQLite.
+    """
+    if db_path is not None and Path(db_path) != Path(DB_PATH):
+        target = Path(db_path).resolve()
+        target.parent.mkdir(parents=True, exist_ok=True)
+        return f"sqlite:///{target.as_posix()}"
+
+    env_url = os.getenv("DATABASE_URL", "").strip()
+    if env_url:
+        return env_url
+
+    target = Path(DB_PATH).resolve()
+    target.parent.mkdir(parents=True, exist_ok=True)
+    return f"sqlite:///{target.as_posix()}"
+
+
+def get_engine(db_path: Path | None = None) -> Engine:
+    url = resolve_database_url(db_path)
+    engine = _ENGINES.get(url)
+    if engine is None:
+        if url.startswith("sqlite"):
+            engine = create_engine(url, connect_args={"check_same_thread": False})
+
+            @event.listens_for(engine, "connect")
+            def _enable_sqlite_fk(dbapi_conn: Any, _record: Any) -> None:
+                cursor = dbapi_conn.cursor()
+                cursor.execute("PRAGMA foreign_keys=ON")
+                cursor.close()
+        else:
+            engine = create_engine(url, pool_pre_ping=True)
+
+        _ENGINES[url] = engine
+        _SESSIONS[url] = sessionmaker(bind=engine, expire_on_commit=False)
+    return engine
+
+
 @contextmanager
-def get_conn(db_path: Path = DB_PATH) -> Iterator[sqlite3.Connection]:
-    conn = sqlite3.connect(str(db_path))
-    conn.row_factory = sqlite3.Row
-    conn.execute("PRAGMA foreign_keys = ON;")
+def get_session(db_path: Path | None = None) -> Iterator[Session]:
+    engine = get_engine(db_path)
+    factory = _SESSIONS[str(engine.url.render_as_string(hide_password=False))]
+    session = factory()
     try:
-        yield conn
-        conn.commit()
+        yield session
+        session.commit()
+    except Exception:
+        session.rollback()
+        raise
     finally:
-        conn.close()
-
-
-def _ensure_column(conn: sqlite3.Connection, table: str, col: str, col_def: str) -> None:
-    existing = {row["name"] for row in conn.execute(f"PRAGMA table_info({table})").fetchall()}
-    if col not in existing:
-        conn.execute(f"ALTER TABLE {table} ADD COLUMN {col} {col_def}")
+        session.close()
 
 
 def init_db(db_path: Path = DB_PATH) -> None:
-    with get_conn(db_path) as conn:
-        conn.executescript(
-            """
-            CREATE TABLE IF NOT EXISTS characters (
-                id TEXT PRIMARY KEY,
-                name TEXT NOT NULL,
-                visual_prompt TEXT NOT NULL,
-                style_tag TEXT NOT NULL DEFAULT '',
-                voice_note TEXT NOT NULL DEFAULT '',
-                created_at TEXT NOT NULL
-            );
-
-            CREATE TABLE IF NOT EXISTS projects (
-                id TEXT PRIMARY KEY,
-                title TEXT NOT NULL,
-                idea TEXT NOT NULL DEFAULT '',
-                format TEXT NOT NULL DEFAULT 'shorts',
-                music_path TEXT,
-                music_volume REAL NOT NULL DEFAULT 0.18,
-                music_ducking INTEGER NOT NULL DEFAULT 1,
-                subtitles_enabled INTEGER NOT NULL DEFAULT 1,
-                subtitle_mode TEXT NOT NULL DEFAULT 'auto',
-                keep_video_length INTEGER NOT NULL DEFAULT 0,
-                transition_type TEXT NOT NULL DEFAULT 'fade',
-                transition_duration REAL NOT NULL DEFAULT 0.4,
-                color_preset TEXT NOT NULL DEFAULT 'none',
-                lut_path TEXT,
-                logo_path TEXT,
-                logo_position TEXT NOT NULL DEFAULT 'top_right',
-                logo_opacity REAL NOT NULL DEFAULT 0.85,
-                intro_path TEXT,
-                outro_path TEXT,
-                output_path TEXT,
-                created_at TEXT NOT NULL,
-                updated_at TEXT NOT NULL
-            );
-
-            CREATE TABLE IF NOT EXISTS scenes (
-                id TEXT PRIMARY KEY,
-                project_id TEXT NOT NULL,
-                position INTEGER NOT NULL,
-                character_name TEXT NOT NULL DEFAULT '',
-                image_prompt TEXT NOT NULL DEFAULT '',
-                motion_prompt TEXT NOT NULL DEFAULT '',
-                dialogue TEXT NOT NULL DEFAULT '',
-                video_path TEXT,
-                audio_path TEXT,
-                sfx_path TEXT,
-                sfx_volume REAL NOT NULL DEFAULT 0.65,
-                trim_start REAL NOT NULL DEFAULT 0.0,
-                trim_end REAL NOT NULL DEFAULT 0.0,
-                FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE
-            );
-            """
-        )
-
-        # Безопасная миграция со старой БД v1
-        project_migrations = [
-            ("music_ducking", "INTEGER NOT NULL DEFAULT 1"),
-            ("transition_type", "TEXT NOT NULL DEFAULT 'fade'"),
-            ("transition_duration", "REAL NOT NULL DEFAULT 0.4"),
-            ("color_preset", "TEXT NOT NULL DEFAULT 'none'"),
-            ("lut_path", "TEXT"),
-            ("logo_path", "TEXT"),
-            ("logo_position", "TEXT NOT NULL DEFAULT 'top_right'"),
-            ("logo_opacity", "REAL NOT NULL DEFAULT 0.85"),
-            ("intro_path", "TEXT"),
-            ("outro_path", "TEXT"),
-        ]
-        for col, col_def in project_migrations:
-            _ensure_column(conn, "projects", col, col_def)
-
-        scene_migrations = [
-            ("sfx_path", "TEXT"),
-            ("sfx_volume", "REAL NOT NULL DEFAULT 0.65"),
-        ]
-        for col, col_def in scene_migrations:
-            _ensure_column(conn, "scenes", col, col_def)
+    engine = get_engine(db_path)
+    Base.metadata.create_all(bind=engine)
 
 
-# ---------- Персонажи ----------
+# ---------- Characters ----------
+
 
 def list_characters(db_path: Path = DB_PATH) -> list[dict[str, Any]]:
-    with get_conn(db_path) as conn:
-        rows = conn.execute("SELECT * FROM characters ORDER BY created_at DESC").fetchall()
-        return [dict(r) for r in rows]
+    with get_session(db_path) as session:
+        rows = session.scalars(select(Character).order_by(Character.created_at.desc())).all()
+        return [r.to_dict() for r in rows]
 
 
 def create_character(
@@ -130,40 +229,44 @@ def create_character(
     voice_note: str = "",
     db_path: Path = DB_PATH,
 ) -> dict[str, Any]:
-    char_id = uuid.uuid4().hex[:10]
-    now = _utc_now()
-    with get_conn(db_path) as conn:
-        conn.execute(
-            """
-            INSERT INTO characters (id, name, visual_prompt, style_tag, voice_note, created_at)
-            VALUES (?, ?, ?, ?, ?, ?)
-            """,
-            (char_id, name.strip(), visual_prompt.strip(), style_tag.strip(), voice_note.strip(), now),
-        )
-        row = conn.execute("SELECT * FROM characters WHERE id = ?", (char_id,)).fetchone()
-        return dict(row)
+    char = Character(
+        id=uuid.uuid4().hex[:10],
+        name=name.strip(),
+        visual_prompt=visual_prompt.strip(),
+        style_tag=style_tag.strip(),
+        voice_note=voice_note.strip(),
+        created_at=_utc_now(),
+    )
+    with get_session(db_path) as session:
+        session.add(char)
+        session.flush()
+        return char.to_dict()
 
 
 def delete_character(char_id: str, db_path: Path = DB_PATH) -> bool:
-    with get_conn(db_path) as conn:
-        cur = conn.execute("DELETE FROM characters WHERE id = ?", (char_id,))
-        return cur.rowcount > 0
+    with get_session(db_path) as session:
+        res = session.execute(delete(Character).where(Character.id == char_id))
+        return (res.rowcount or 0) > 0
 
 
-# ---------- Проекты ----------
+# ---------- Projects ----------
+
 
 def list_projects(db_path: Path = DB_PATH) -> list[dict[str, Any]]:
-    with get_conn(db_path) as conn:
-        rows = conn.execute(
-            """
-            SELECT p.*, COUNT(s.id) AS scene_count
-            FROM projects p
-            LEFT JOIN scenes s ON s.project_id = p.id
-            GROUP BY p.id
-            ORDER BY p.updated_at DESC
-            """
-        ).fetchall()
-        return [dict(r) for r in rows]
+    with get_session(db_path) as session:
+        stmt = (
+            select(Project, func.count(Scene.id).label("scene_count"))
+            .outerjoin(Scene, Scene.project_id == Project.id)
+            .group_by(Project.id)
+            .order_by(Project.updated_at.desc())
+        )
+        rows = session.execute(stmt).all()
+        result: list[dict[str, Any]] = []
+        for proj, scene_count in rows:
+            data = proj.to_dict()
+            data["scene_count"] = int(scene_count)
+            result.append(data)
+        return result
 
 
 def create_project(
@@ -174,29 +277,30 @@ def create_project(
 ) -> dict[str, Any]:
     proj_id = uuid.uuid4().hex[:10]
     now = _utc_now()
-    with get_conn(db_path) as conn:
-        conn.execute(
-            """
-            INSERT INTO projects (id, title, idea, format, created_at, updated_at)
-            VALUES (?, ?, ?, ?, ?, ?)
-            """,
-            (proj_id, title.strip() or "Новая серия", idea.strip(), fmt, now, now),
-        )
-    return get_project(proj_id, db_path=db_path)
+    proj = Project(
+        id=proj_id,
+        title=title.strip() or "New Episode",
+        idea=idea.strip(),
+        format=fmt,
+        created_at=now,
+        updated_at=now,
+    )
+    with get_session(db_path) as session:
+        session.add(proj)
+    return get_project(proj_id, db_path=db_path)  # type: ignore[return-value]
 
 
 def get_project(project_id: str, db_path: Path = DB_PATH) -> dict[str, Any] | None:
-    with get_conn(db_path) as conn:
-        row = conn.execute("SELECT * FROM projects WHERE id = ?", (project_id,)).fetchone()
-        if not row:
+    with get_session(db_path) as session:
+        proj = session.get(Project, project_id)
+        if not proj:
             return None
-        proj = dict(row)
-        scenes = conn.execute(
-            "SELECT * FROM scenes WHERE project_id = ? ORDER BY position ASC",
-            (project_id,),
-        ).fetchall()
-        proj["scenes"] = [dict(s) for s in scenes]
-        return proj
+        scenes = session.scalars(
+            select(Scene).where(Scene.project_id == project_id).order_by(Scene.position.asc())
+        ).all()
+        data = proj.to_dict()
+        data["scenes"] = [s.to_dict() for s in scenes]
+        return data
 
 
 def update_project(project_id: str, fields: dict[str, Any], db_path: Path = DB_PATH) -> dict[str, Any] | None:
@@ -207,57 +311,56 @@ def update_project(project_id: str, fields: dict[str, Any], db_path: Path = DB_P
         "logo_path", "logo_position", "logo_opacity",
         "intro_path", "outro_path", "output_path",
     }
-    updates = {k: v for k, v in fields.items() if k in allowed}
+    int_bool_fields = {"music_ducking", "subtitles_enabled", "keep_video_length"}
+    updates = {k: (int(bool(v)) if k in int_bool_fields else v) for k, v in fields.items() if k in allowed}
     if not updates:
         return get_project(project_id, db_path=db_path)
-    updates["updated_at"] = _utc_now()
-    clause = ", ".join(f"{k} = ?" for k in updates)
-    values = list(updates.values()) + [project_id]
-    with get_conn(db_path) as conn:
-        conn.execute(f"UPDATE projects SET {clause} WHERE id = ?", values)
+
+    with get_session(db_path) as session:
+        proj = session.get(Project, project_id)
+        if not proj:
+            return None
+        for k, v in updates.items():
+            setattr(proj, k, v)
+        proj.updated_at = _utc_now()
+
     return get_project(project_id, db_path=db_path)
 
 
 def delete_project(project_id: str, db_path: Path = DB_PATH) -> bool:
-    with get_conn(db_path) as conn:
-        cur = conn.execute("DELETE FROM projects WHERE id = ?", (project_id,))
-        return cur.rowcount > 0
+    with get_session(db_path) as session:
+        res = session.execute(delete(Project).where(Project.id == project_id))
+        return (res.rowcount or 0) > 0
 
 
-# ---------- Сцены ----------
+# ---------- Scenes ----------
+
 
 def replace_project_scenes(
     project_id: str,
     scenes_data: list[dict[str, Any]],
     db_path: Path = DB_PATH,
 ) -> list[dict[str, Any]]:
-    with get_conn(db_path) as conn:
-        conn.execute("DELETE FROM scenes WHERE project_id = ?", (project_id,))
+    with get_session(db_path) as session:
+        session.execute(delete(Scene).where(Scene.project_id == project_id))
+        created: list[Scene] = []
         for idx, item in enumerate(scenes_data, start=1):
-            scene_id = uuid.uuid4().hex[:10]
-            conn.execute(
-                """
-                INSERT INTO scenes (
-                    id, project_id, position, character_name,
-                    image_prompt, motion_prompt, dialogue
-                ) VALUES (?, ?, ?, ?, ?, ?, ?)
-                """,
-                (
-                    scene_id,
-                    project_id,
-                    idx,
-                    str(item.get("character_name", "")).strip(),
-                    str(item.get("image_prompt", "")).strip(),
-                    str(item.get("motion_prompt", "")).strip(),
-                    str(item.get("dialogue", "")).strip(),
-                ),
+            scene = Scene(
+                id=uuid.uuid4().hex[:10],
+                project_id=project_id,
+                position=idx,
+                character_name=str(item.get("character_name", "")).strip(),
+                image_prompt=str(item.get("image_prompt", "")).strip(),
+                motion_prompt=str(item.get("motion_prompt", "")).strip(),
+                dialogue=str(item.get("dialogue", "")).strip(),
             )
-        conn.execute("UPDATE projects SET updated_at = ? WHERE id = ?", (_utc_now(), project_id))
-        rows = conn.execute(
-            "SELECT * FROM scenes WHERE project_id = ? ORDER BY position ASC",
-            (project_id,),
-        ).fetchall()
-        return [dict(r) for r in rows]
+            session.add(scene)
+            created.append(scene)
+        proj = session.get(Project, project_id)
+        if proj:
+            proj.updated_at = _utc_now()
+        session.flush()
+        return [s.to_dict() for s in created]
 
 
 def add_scene(
@@ -268,29 +371,31 @@ def add_scene(
     dialogue: str = "",
     db_path: Path = DB_PATH,
 ) -> dict[str, Any]:
-    scene_id = uuid.uuid4().hex[:10]
-    with get_conn(db_path) as conn:
-        row = conn.execute(
-            "SELECT COALESCE(MAX(position), 0) AS max_pos FROM scenes WHERE project_id = ?",
-            (project_id,),
-        ).fetchone()
-        pos = int(row["max_pos"]) + 1
-        conn.execute(
-            """
-            INSERT INTO scenes (id, project_id, position, character_name, image_prompt, motion_prompt, dialogue)
-            VALUES (?, ?, ?, ?, ?, ?, ?)
-            """,
-            (scene_id, project_id, pos, character_name, image_prompt, motion_prompt, dialogue),
+    with get_session(db_path) as session:
+        max_pos = session.scalar(
+            select(func.coalesce(func.max(Scene.position), 0)).where(Scene.project_id == project_id)
         )
-        conn.execute("UPDATE projects SET updated_at = ? WHERE id = ?", (_utc_now(), project_id))
-        created = conn.execute("SELECT * FROM scenes WHERE id = ?", (scene_id,)).fetchone()
-        return dict(created)
+        scene = Scene(
+            id=uuid.uuid4().hex[:10],
+            project_id=project_id,
+            position=int(max_pos or 0) + 1,
+            character_name=character_name,
+            image_prompt=image_prompt,
+            motion_prompt=motion_prompt,
+            dialogue=dialogue,
+        )
+        session.add(scene)
+        proj = session.get(Project, project_id)
+        if proj:
+            proj.updated_at = _utc_now()
+        session.flush()
+        return scene.to_dict()
 
 
 def get_scene(scene_id: str, db_path: Path = DB_PATH) -> dict[str, Any] | None:
-    with get_conn(db_path) as conn:
-        row = conn.execute("SELECT * FROM scenes WHERE id = ?", (scene_id,)).fetchone()
-        return dict(row) if row else None
+    with get_session(db_path) as session:
+        scene = session.get(Scene, scene_id)
+        return scene.to_dict() if scene else None
 
 
 def update_scene(scene_id: str, fields: dict[str, Any], db_path: Path = DB_PATH) -> dict[str, Any] | None:
@@ -302,39 +407,45 @@ def update_scene(scene_id: str, fields: dict[str, Any], db_path: Path = DB_PATH)
     updates = {k: v for k, v in fields.items() if k in allowed}
     if not updates:
         return get_scene(scene_id, db_path=db_path)
-    clause = ", ".join(f"{k} = ?" for k in updates)
-    values = list(updates.values()) + [scene_id]
-    with get_conn(db_path) as conn:
-        conn.execute(f"UPDATE scenes SET {clause} WHERE id = ?", values)
-        row = conn.execute("SELECT * FROM scenes WHERE id = ?", (scene_id,)).fetchone()
-        if row:
-            conn.execute("UPDATE projects SET updated_at = ? WHERE id = ?", (_utc_now(), row["project_id"]))
-            return dict(row)
-        return None
+
+    with get_session(db_path) as session:
+        scene = session.get(Scene, scene_id)
+        if not scene:
+            return None
+        for k, v in updates.items():
+            setattr(scene, k, v)
+        proj = session.get(Project, scene.project_id)
+        if proj:
+            proj.updated_at = _utc_now()
+        session.flush()
+        return scene.to_dict()
 
 
 def delete_scene(scene_id: str, db_path: Path = DB_PATH) -> bool:
-    with get_conn(db_path) as conn:
-        row = conn.execute("SELECT project_id FROM scenes WHERE id = ?", (scene_id,)).fetchone()
-        if not row:
+    with get_session(db_path) as session:
+        scene = session.get(Scene, scene_id)
+        if not scene:
             return False
-        project_id = row["project_id"]
-        conn.execute("DELETE FROM scenes WHERE id = ?", (scene_id,))
-        remaining = conn.execute(
-            "SELECT id FROM scenes WHERE project_id = ? ORDER BY position ASC",
-            (project_id,),
-        ).fetchall()
+        project_id = scene.project_id
+        session.delete(scene)
+        session.flush()
+        remaining = session.scalars(
+            select(Scene).where(Scene.project_id == project_id).order_by(Scene.position.asc())
+        ).all()
         for idx, item in enumerate(remaining, start=1):
-            conn.execute("UPDATE scenes SET position = ? WHERE id = ?", (idx, item["id"]))
-        conn.execute("UPDATE projects SET updated_at = ? WHERE id = ?", (_utc_now(), project_id))
+            item.position = idx
+        proj = session.get(Project, project_id)
+        if proj:
+            proj.updated_at = _utc_now()
         return True
 
 
 def reorder_scenes(project_id: str, scene_ids: list[str], db_path: Path = DB_PATH) -> None:
-    with get_conn(db_path) as conn:
+    with get_session(db_path) as session:
         for idx, sid in enumerate(scene_ids, start=1):
-            conn.execute(
-                "UPDATE scenes SET position = ? WHERE id = ? AND project_id = ?",
-                (idx, sid, project_id),
-            )
-        conn.execute("UPDATE projects SET updated_at = ? WHERE id = ?", (_utc_now(), project_id))
+            scene = session.get(Scene, sid)
+            if scene and scene.project_id == project_id:
+                scene.position = idx
+        proj = session.get(Project, project_id)
+        if proj:
+            proj.updated_at = _utc_now()
