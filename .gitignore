@@ -1,0 +1,33 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.venv/
+venv/
+env/
+
+# PyInstaller build artifacts
+build/
+dist/
+*.exe
+
+# Local studio runtime data & media
+studio_data/
+projects/
+bin/
+*.db
+*.sqlite3
+*.mp4
+*.mov
+*.mkv
+*.mp3
+*.wav
+*.ass
+*.srt
+
+# IDE & OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

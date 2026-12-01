@@ -1,0 +1,780 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Cartoon Studio v2</title>
+<style>
+  :root {
+    --bg: #f5f7fb;
+    --card: #ffffff;
+    --text: #16181d;
+    --muted: #646b78;
+    --border: #e2e6ef;
+    --accent: #2563eb;
+    --accent-hover: #1d4ed8;
+    --soft: #eef4ff;
+    --ok: #15803d;
+    --warn: #b45309;
+    --err: #dc2626;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+  }
+  header {
+    background: var(--card);
+    border-bottom: 1px solid var(--border);
+    padding: 14px 20px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+  .brand { font-weight: 700; font-size: 18px; }
+  .badges { display: flex; gap: 8px; flex-wrap: wrap; font-size: 12px; }
+  .badge {
+    padding: 4px 10px; border-radius: 999px;
+    border: 1px solid var(--border); background: #fafbff;
+  }
+  .badge.ok { color: var(--ok); border-color: #bbf7d0; background: #f0fdf4; }
+  .badge.warn { color: var(--warn); border-color: #fde68a; background: #fffbeb; }
+  .badge.err { color: var(--err); border-color: #fecaca; background: #fef2f2; }
+  .tabs {
+    display: flex; gap: 8px;
+    max-width: 1080px; margin: 18px auto 0; padding: 0 16px; flex-wrap: wrap;
+  }
+  .tab {
+    padding: 10px 18px; border-radius: 12px;
+    border: 1px solid var(--border); background: var(--card);
+    cursor: pointer; font-weight: 600; font-size: 14px;
+  }
+  .tab.active { background: var(--accent); color: #fff; border-color: var(--accent); }
+  main { max-width: 1080px; margin: 16px auto 60px; padding: 0 16px; }
+  .panel { display: none; }
+  .panel.active { display: block; }
+  .card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    padding: 18px;
+    margin-bottom: 16px;
+  }
+  h2 { margin: 0 0 12px; font-size: 17px; }
+  h3 { margin: 0 0 8px; font-size: 14px; color: var(--muted); }
+  label { display: block; font-size: 13px; font-weight: 600; margin-bottom: 5px; }
+  input[type="text"], input[type="number"], textarea, select {
+    width: 100%; padding: 8px 10px; border-radius: 10px;
+    border: 1px solid var(--border); font-size: 14px; font-family: inherit;
+  }
+  textarea { resize: vertical; min-height: 70px; }
+  .grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px; }
+  .grid3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; }
+  .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  button, .btn-file {
+    border: 1px solid var(--border); background: #fff; color: var(--text);
+    border-radius: 10px; padding: 7px 12px; font-size: 13px; font-weight: 500;
+    cursor: pointer; display: inline-flex; align-items: center; gap: 6px; text-decoration: none;
+  }
+  button:hover, .btn-file:hover { background: #f1f4f9; }
+  .btn-primary {
+    background: var(--accent); color: #fff; border-color: var(--accent); font-weight: 600;
+  }
+  .btn-primary:hover { background: var(--accent-hover); }
+  .btn-primary:disabled { opacity: 0.55; cursor: not-allowed; }
+  .btn-danger { color: var(--err); }
+  .chip-list { display: flex; gap: 8px; flex-wrap: wrap; margin: 8px 0 14px; }
+  .char-chip {
+    display: inline-flex; align-items: center; gap: 6px;
+    padding: 6px 12px; border-radius: 999px;
+    border: 1px solid var(--border); background: #fafbff; font-size: 13px; cursor: pointer;
+  }
+  .scene-card {
+    border: 1px solid var(--border); border-radius: 14px;
+    padding: 14px; margin-bottom: 12px; background: #fcfdff;
+  }
+  .scene-head {
+    display: flex; justify-content: space-between; align-items: center;
+    gap: 10px; margin-bottom: 10px; flex-wrap: wrap;
+  }
+  .scene-num {
+    background: var(--soft); color: var(--accent);
+    font-weight: 700; padding: 4px 10px; border-radius: 8px; font-size: 13px;
+  }
+  .prompt-box {
+    background: #f6f8fc; border: 1px solid var(--border); border-radius: 10px;
+    padding: 8px 10px; font-size: 13px; margin-bottom: 8px;
+  }
+  .prompt-label { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.4px; }
+  .muted { color: var(--muted); font-size: 13px; }
+  .status-msg { font-size: 13px; margin-top: 10px; min-height: 18px; color: var(--muted); }
+  .status-msg.err { color: var(--err); }
+  .status-msg.ok { color: var(--ok); }
+  video { width: 100%; max-height: 460px; border-radius: 12px; background: #000; margin-top: 10px; }
+  .hidden { display: none; }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">Cartoon Studio v2</div>
+  <div class="badges" id="healthBadges">
+    <span class="badge">Проверка системы...</span>
+  </div>
+</header>
+
+<div class="tabs">
+  <button class="tab active" data-tab="script">1. Проект и сценарий</button>
+  <button class="tab" data-tab="edit">2. Монтаж и эффекты</button>
+  <button class="tab" data-tab="chars">3. Библиотека героев</button>
+</div>
+
+<main>
+  <!-- ВКЛАДКА 1: ПРОЕКТ И СЦЕНАРИЙ -->
+  <section id="tab-script" class="panel active">
+    <div class="card">
+      <div class="row" style="justify-content:space-between">
+        <div class="row" style="flex:1; min-width:240px">
+          <select id="projectSelect" style="max-width:340px"></select>
+          <button id="newProjectBtn">+ Новый проект</button>
+          <button id="deleteProjectBtn" class="btn-danger">Удалить</button>
+        </div>
+        <span class="muted" id="projectMeta"></span>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Генерация сценария и промптов (Ollama qwen2.5:7b)</h2>
+      <div class="grid2">
+        <div>
+          <label>Идея серии</label>
+          <textarea id="ideaInput" placeholder="Например: Любопытный лисенок находит в лесу карту к фабрике мороженого"></textarea>
+        </div>
+        <div>
+          <label>Количество сцен</label>
+          <input id="numScenesInput" type="number" min="2" max="20" value="6" />
+          <label style="margin-top:10px">Герои из библиотеки</label>
+          <div id="charPicker" class="chip-list"></div>
+        </div>
+      </div>
+      <div class="row" style="margin-top:12px">
+        <button id="genScriptBtn" class="btn-primary">Сгенерировать сценарий</button>
+        <button id="addEmptySceneBtn">+ Добавить пустую сцену</button>
+      </div>
+      <div id="scriptStatus" class="status-msg"></div>
+    </div>
+
+    <div id="scriptScenes"></div>
+  </section>
+
+  <!-- ВКЛАДКА 2: МОНТАЖ И ЭФФЕКТЫ -->
+  <section id="tab-edit" class="panel">
+    <div class="card">
+      <h2>Формат, переходы и цвет</h2>
+      <div class="grid3">
+        <div>
+          <label>Формат кадра</label>
+          <select id="formatSelect">
+            <option value="shorts">Shorts / Reels (9:16 — 1080×1920)</option>
+            <option value="landscape">YouTube (16:9 — 1920×1080)</option>
+            <option value="square">Квадрат (1:1 — 1080×1080)</option>
+          </select>
+          <label style="margin-top:10px; font-weight:500">
+            <input type="checkbox" id="subsCheck" checked /> Вшить автосубтитры
+          </label>
+          <label style="margin-top:6px; font-weight:500">
+            <input type="checkbox" id="keepLenCheck" /> Не обрезать видео под голос
+          </label>
+        </div>
+        <div>
+          <label>Переход между сценами</label>
+          <select id="transitionSelect">
+            <option value="none">Без перехода (жесткая склейка)</option>
+            <option value="fade">Плавный Fade</option>
+            <option value="dissolve">Dissolve (растворение)</option>
+            <option value="wipeleft">Wipe Left (шторка)</option>
+            <option value="slideleft">Slide Left (сдвиг)</option>
+            <option value="smoothleft">Smooth Left</option>
+          </select>
+          <label style="margin-top:10px">Длительность перехода (сек)</label>
+          <input id="transitionDurInput" type="number" step="0.1" min="0.1" max="1.5" value="0.4" />
+        </div>
+        <div>
+          <label>Цветокоррекция (пресет)</label>
+          <select id="colorPresetSelect">
+            <option value="none">Оригинал (без коррекции)</option>
+            <option value="warm_cartoon">Теплый мультяшный</option>
+            <option value="vibrant">Сочный для Shorts</option>
+            <option value="cinematic">Киношный контраст</option>
+            <option value="soft_pastel">Мягкий пастельный</option>
+          </select>
+          <label style="margin-top:10px">Свой LUT (.cube, приоритетнее пресета)</label>
+          <div class="row">
+            <label class="btn-file">
+              Загрузить .cube
+              <input type="file" id="lutUpload" accept=".cube" class="hidden" />
+            </label>
+            <button id="clearLutBtn" class="btn-danger hidden">×</button>
+            <span id="lutStatus" class="muted">Не задан</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Звук, брендинг, интро и аутро</h2>
+      <div class="grid3">
+        <div>
+          <label>Фоновая музыка</label>
+          <div class="row">
+            <label class="btn-file">
+              Загрузить трек
+              <input type="file" id="musicUpload" accept="audio/*" class="hidden" />
+            </label>
+            <button id="clearMusicBtn" class="btn-danger hidden">×</button>
+          </div>
+          <div id="musicStatus" class="muted" style="margin-top:5px">Не загружена</div>
+          <label style="margin-top:10px">Громкость музыки: <span id="volText">18%</span></label>
+          <input type="range" id="volRange" min="0" max="60" value="18" style="width:100%" />
+          <label style="margin-top:6px; font-weight:500">
+            <input type="checkbox" id="duckingCheck" checked /> Автоприглушение под речь (Ducking)
+          </label>
+        </div>
+        <div>
+          <label>Логотип канала (PNG)</label>
+          <div class="row">
+            <label class="btn-file">
+              Загрузить PNG
+              <input type="file" id="logoUpload" accept="image/*" class="hidden" />
+            </label>
+            <button id="clearLogoBtn" class="btn-danger hidden">×</button>
+          </div>
+          <div id="logoStatus" class="muted" style="margin-top:5px">Не загружен</div>
+          <label style="margin-top:10px">Позиция логотипа</label>
+          <select id="logoPosSelect">
+            <option value="top_right">Справа сверху</option>
+            <option value="top_left">Слева сверху</option>
+            <option value="bottom_right">Справа снизу</option>
+            <option value="bottom_left">Слева снизу</option>
+          </select>
+          <label style="margin-top:8px">Прозрачность: <span id="logoOpText">85%</span></label>
+          <input type="range" id="logoOpRange" min="15" max="100" value="85" style="width:100%" />
+        </div>
+        <div>
+          <label>Интро (видео в начало)</label>
+          <div class="row">
+            <label class="btn-file">
+              Загрузить интро
+              <input type="file" id="introUpload" accept="video/*" class="hidden" />
+            </label>
+            <button id="clearIntroBtn" class="btn-danger hidden">×</button>
+          </div>
+          <div id="introStatus" class="muted" style="margin-top:5px">Нет</div>
+
+          <label style="margin-top:12px">Аутро (видео в конец)</label>
+          <div class="row">
+            <label class="btn-file">
+              Загрузить аутро
+              <input type="file" id="outroUpload" accept="video/*" class="hidden" />
+            </label>
+            <button id="clearOutroBtn" class="btn-danger hidden">×</button>
+          </div>
+          <div id="outroStatus" class="muted" style="margin-top:5px">Нет</div>
+        </div>
+      </div>
+    </div>
+
+    <div id="editScenes"></div>
+
+    <div class="card">
+      <button id="renderBtn" class="btn-primary" style="width:100%; justify-content:center; padding:12px">
+        Собрать серию в MP4
+      </button>
+      <div id="renderStatus" class="status-msg"></div>
+      <div id="renderPreview" class="hidden" style="margin-top:14px">
+        <div class="row" style="justify-content:space-between">
+          <strong id="renderSummary">Готово</strong>
+          <a id="downloadOutputLink" class="btn-file" download>Скачать MP4</a>
+        </div>
+        <video id="outputVideo" controls></video>
+      </div>
+    </div>
+  </section>
+
+  <!-- ВКЛАДКА 3: БИБЛИОТЕКА ГЕРОЕВ -->
+  <section id="tab-chars" class="panel">
+    <div class="card">
+      <h2>Добавить персонажа в библиотеку</h2>
+      <div class="grid2">
+        <div>
+          <label>Имя героя</label>
+          <input id="charName" type="text" placeholder="Например: Лисенок Рыжик" />
+          <label style="margin-top:10px">Стиль (необязательно)</label>
+          <input id="charStyle" type="text" placeholder="3D Pixar style, soft cinematic lighting" />
+          <label style="margin-top:10px">Заметка по голосу (ElevenLabs)</label>
+          <input id="charVoice" type="text" placeholder="Бодрый детский голос" />
+        </div>
+        <div>
+          <label>Визуальное описание для промптов (на английском)</label>
+          <textarea id="charVisual" style="min-height:145px" placeholder="cute small orange fox wearing a blue hoodie and tiny red backpack, big expressive green eyes"></textarea>
+        </div>
+      </div>
+      <button id="saveCharBtn" class="btn-primary" style="margin-top:12px">Сохранить персонажа</button>
+    </div>
+
+    <div id="charsList"></div>
+  </section>
+</main>
+
+<script>
+let projects = [];
+let characters = [];
+let currentProject = null;
+
+async function api(url, opts = {}) {
+  const res = await fetch(url, opts);
+  const text = await res.text();
+  let data = {};
+  try { data = text ? JSON.parse(text) : {}; } catch {}
+  if (!res.ok) throw new Error(data.detail || "Ошибка запроса (" + res.status + ")");
+  return data;
+}
+
+function fileNameOnly(p) {
+  return p ? p.split(/[\\/]/).pop() : "";
+}
+
+function copyText(text, btn) {
+  navigator.clipboard.writeText(text || "");
+  const old = btn.textContent;
+  btn.textContent = "Скопировано!";
+  setTimeout(() => (btn.textContent = old), 1200);
+}
+
+// ---------- Вкладки ----------
+document.querySelectorAll(".tab").forEach(tab => {
+  tab.addEventListener("click", () => {
+    document.querySelectorAll(".tab").forEach(t => t.classList.remove("active"));
+    document.querySelectorAll(".panel").forEach(p => p.classList.remove("active"));
+    tab.classList.add("active");
+    document.getElementById("tab-" + tab.dataset.tab).classList.add("active");
+  });
+});
+
+// ---------- Проверка здоровья ----------
+async function loadHealth() {
+  const h = await api("/api/health");
+  document.getElementById("healthBadges").innerHTML = `
+    <span class="badge ${h.ffmpeg ? "ok" : "err"}">FFmpeg: ${h.ffmpeg ? "OK" : "не найден"}</span>
+    <span class="badge ${h.ollama_running && h.ollama_model_ready ? "ok" : "warn"}">
+      Ollama (${h.ollama_model}): ${h.ollama_running ? (h.ollama_model_ready ? "готов" : "скачайте модель") : "не запущена"}
+    </span>
+    <span class="badge ${h.whisper_available ? "ok" : "warn"}">
+      Субтитры: ${h.whisper_available ? "Whisper" : "по репликам"}
+    </span>
+  `;
+}
+
+// ---------- Герои ----------
+async function loadCharacters() {
+  characters = await api("/api/characters");
+  const picker = document.getElementById("charPicker");
+  picker.innerHTML = characters.length
+    ? characters.map(c => `<label class="char-chip"><input type="checkbox" value="${c.id}" checked /> ${c.name}</label>`).join("")
+    : `<span class="muted">Пока нет героев — добавьте во вкладке «Библиотека героев»</span>`;
+
+  const list = document.getElementById("charsList");
+  list.innerHTML = characters.length
+    ? characters.map(c => `
+        <div class="card">
+          <div class="row" style="justify-content:space-between">
+            <strong>${c.name}</strong>
+            <button class="btn-danger" onclick="deleteChar('${c.id}')">Удалить</button>
+          </div>
+          <div class="muted" style="margin-top:6px">${c.visual_prompt}</div>
+          ${c.style_tag ? `<div class="muted" style="margin-top:4px">Стиль: ${c.style_tag}</div>` : ""}
+          ${c.voice_note ? `<div class="muted" style="margin-top:4px">Голос: ${c.voice_note}</div>` : ""}
+        </div>`).join("")
+    : `<div class="card muted">Библиотека пока пуста.</div>`;
+}
+
+window.deleteChar = async (id) => {
+  await api("/api/characters/" + id, { method: "DELETE" });
+  await loadCharacters();
+};
+
+document.getElementById("saveCharBtn").addEventListener("click", async () => {
+  const name = document.getElementById("charName").value.trim();
+  const visual_prompt = document.getElementById("charVisual").value.trim();
+  if (!name || !visual_prompt) return alert("Заполните имя и описание внешности.");
+  await api("/api/characters", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      name,
+      visual_prompt,
+      style_tag: document.getElementById("charStyle").value.trim(),
+      voice_note: document.getElementById("charVoice").value.trim(),
+    }),
+  });
+  ["charName", "charVisual", "charStyle", "charVoice"].forEach(id => (document.getElementById(id).value = ""));
+  await loadCharacters();
+});
+
+// ---------- Проекты ----------
+async function loadProjects(selectId = null) {
+  projects = await api("/api/projects");
+  if (!projects.length) {
+    const created = await api("/api/projects", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ title: "Серия 1" }),
+    });
+    projects = [created];
+  }
+  const sel = document.getElementById("projectSelect");
+  sel.innerHTML = projects.map(p => `<option value="${p.id}">${p.title}</option>`).join("");
+  const targetId = selectId || (currentProject ? currentProject.id : projects[0].id);
+  sel.value = projects.some(p => p.id === targetId) ? targetId : projects[0].id;
+  await openProject(sel.value);
+}
+
+function setAssetUI(statusId, clearBtnId, path, emptyLabel) {
+  const st = document.getElementById(statusId);
+  const btn = document.getElementById(clearBtnId);
+  if (path) {
+    st.textContent = "OK: " + fileNameOnly(path);
+    btn.classList.remove("hidden");
+  } else {
+    st.textContent = emptyLabel;
+    btn.classList.add("hidden");
+  }
+}
+
+async function openProject(id) {
+  currentProject = await api("/api/projects/" + id);
+  document.getElementById("ideaInput").value = currentProject.idea || "";
+  document.getElementById("projectMeta").textContent = "Сцен: " + currentProject.scenes.length;
+  document.getElementById("formatSelect").value = currentProject.format || "shorts";
+  document.getElementById("subsCheck").checked = Boolean(currentProject.subtitles_enabled);
+  document.getElementById("keepLenCheck").checked = Boolean(currentProject.keep_video_length);
+  document.getElementById("duckingCheck").checked = Boolean(currentProject.music_ducking);
+  document.getElementById("transitionSelect").value = currentProject.transition_type || "fade";
+  document.getElementById("transitionDurInput").value = currentProject.transition_duration ?? 0.4;
+  document.getElementById("colorPresetSelect").value = currentProject.color_preset || "none";
+  document.getElementById("logoPosSelect").value = currentProject.logo_position || "top_right";
+
+  const volPct = Math.round((currentProject.music_volume ?? 0.18) * 100);
+  document.getElementById("volRange").value = volPct;
+  document.getElementById("volText").textContent = volPct + "%";
+
+  const opPct = Math.round((currentProject.logo_opacity ?? 0.85) * 100);
+  document.getElementById("logoOpRange").value = opPct;
+  document.getElementById("logoOpText").textContent = opPct + "%";
+
+  setAssetUI("musicStatus", "clearMusicBtn", currentProject.music_path, "Не загружена");
+  setAssetUI("logoStatus", "clearLogoBtn", currentProject.logo_path, "Не загружен");
+  setAssetUI("introStatus", "clearIntroBtn", currentProject.intro_path, "Нет");
+  setAssetUI("outroStatus", "clearOutroBtn", currentProject.outro_path, "Нет");
+  setAssetUI("lutStatus", "clearLutBtn", currentProject.lut_path, "Не задан");
+
+  renderScriptScenes();
+  renderEditScenes();
+}
+
+document.getElementById("projectSelect").addEventListener("change", (e) => openProject(e.target.value));
+document.getElementById("newProjectBtn").addEventListener("click", async () => {
+  const title = prompt("Название новой серии:", "Серия " + (projects.length + 1));
+  if (!title) return;
+  const created = await api("/api/projects", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ title }),
+  });
+  await loadProjects(created.id);
+});
+document.getElementById("deleteProjectBtn").addEventListener("click", async () => {
+  if (!currentProject || !confirm("Удалить проект «" + currentProject.title + "»?")) return;
+  await api("/api/projects/" + currentProject.id, { method: "DELETE" });
+  currentProject = null;
+  await loadProjects();
+});
+
+// ---------- Генерация сценария ----------
+document.getElementById("genScriptBtn").addEventListener("click", async () => {
+  const idea = document.getElementById("ideaInput").value.trim();
+  if (!idea) return alert("Введите идею серии.");
+  const status = document.getElementById("scriptStatus");
+  const btn = document.getElementById("genScriptBtn");
+  btn.disabled = true;
+  status.className = "status-msg";
+  status.textContent = "Ollama (qwen2.5:7b) пишет сценарий и промпты... Подождите 15–60 секунд.";
+  const checkedIds = Array.from(document.querySelectorAll("#charPicker input:checked")).map(i => i.value);
+  try {
+    currentProject = await api(`/api/projects/${currentProject.id}/generate-script`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        idea,
+        character_ids: checkedIds,
+        num_scenes: Number(document.getElementById("numScenesInput").value) || 6,
+      }),
+    });
+    await loadProjects(currentProject.id);
+    status.className = "status-msg ok";
+    status.textContent = "Сценарий готов! Копируйте промпты в Syntx AI, а файлы загрузите во вкладке «Монтаж и эффекты».";
+  } catch (err) {
+    status.className = "status-msg err";
+    status.textContent = err.message;
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+document.getElementById("addEmptySceneBtn").addEventListener("click", async () => {
+  await api(`/api/projects/${currentProject.id}/scenes`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({}),
+  });
+  await openProject(currentProject.id);
+});
+
+function renderScriptScenes() {
+  const box = document.getElementById("scriptScenes");
+  if (!currentProject.scenes.length) {
+    box.innerHTML = `<div class="card muted">Сцен пока нет — сгенерируйте сценарий через Ollama или добавьте пустую сцену.</div>`;
+    return;
+  }
+  box.innerHTML = currentProject.scenes.map((s, idx) => `
+    <div class="scene-card">
+      <div class="scene-head">
+        <div class="row">
+          <span class="scene-num">Сцена ${idx + 1}</span>
+          <strong>${s.character_name || "Без персонажа"}</strong>
+        </div>
+        <button class="btn-danger" onclick="removeScene('${s.id}')">Удалить</button>
+      </div>
+      <div class="prompt-box">
+        <div class="row" style="justify-content:space-between">
+          <span class="prompt-label">Промпт кадра (Midjourney / Nano Banana)</span>
+          <button onclick='copyText(${JSON.stringify(s.image_prompt || "")}, this)'>Копировать</button>
+        </div>
+        <div>${s.image_prompt || "—"}</div>
+      </div>
+      <div class="prompt-box">
+        <div class="row" style="justify-content:space-between">
+          <span class="prompt-label">Промпт анимации (Kling / Veo)</span>
+          <button onclick='copyText(${JSON.stringify(s.motion_prompt || "")}, this)'>Копировать</button>
+        </div>
+        <div>${s.motion_prompt || "—"}</div>
+      </div>
+      <div class="prompt-box">
+        <div class="row" style="justify-content:space-between">
+          <span class="prompt-label">Реплика (ElevenLabs)</span>
+          <button onclick='copyText(${JSON.stringify(s.dialogue || "")}, this)'>Копировать</button>
+        </div>
+        <input type="text" value="${(s.dialogue || "").replace(/"/g, "&quot;")}"
+          onchange="saveSceneField('${s.id}', 'dialogue', this.value)" />
+      </div>
+    </div>
+  `).join("");
+}
+
+// ---------- Монтаж сцен ----------
+function renderEditScenes() {
+  const box = document.getElementById("editScenes");
+  if (!currentProject.scenes.length) {
+    box.innerHTML = `<div class="card muted">Добавьте или сгенерируйте сцены на первой вкладке.</div>`;
+    return;
+  }
+  box.innerHTML = currentProject.scenes.map((s, idx) => `
+    <div class="scene-card">
+      <div class="scene-head">
+        <div class="row">
+          <span class="scene-num">Сцена ${idx + 1}</span>
+          <span>${s.dialogue ? "«" + s.dialogue.slice(0, 60) + "»" : (s.character_name || "Без реплики")}</span>
+        </div>
+        <div class="row">
+          <button onclick="moveScene(${idx}, -1)">↑</button>
+          <button onclick="moveScene(${idx}, 1)">↓</button>
+        </div>
+      </div>
+      <div class="grid3">
+        <div class="row">
+          <label class="btn-file">
+            ${s.video_path ? "Сменить видео" : "+ Видео"}
+            <input type="file" accept="video/*" class="hidden" onchange="uploadSceneFile('${s.id}', 'video', this.files[0])" />
+          </label>
+          <span class="muted">${s.video_path ? "OK: " + fileNameOnly(s.video_path) : "Нет"}</span>
+        </div>
+        <div class="row">
+          <label class="btn-file">
+            ${s.audio_path ? "Сменить голос" : "+ Озвучка"}
+            <input type="file" accept="audio/*" class="hidden" onchange="uploadSceneFile('${s.id}', 'audio', this.files[0])" />
+          </label>
+          <span class="muted">${s.audio_path ? "OK: " + fileNameOnly(s.audio_path) : "Ориг. звук"}</span>
+        </div>
+        <div class="row">
+          <label class="btn-file">
+            ${s.sfx_path ? "Сменить SFX" : "+ Звук (SFX)"}
+            <input type="file" accept="audio/*" class="hidden" onchange="uploadSceneFile('${s.id}', 'sfx', this.files[0])" />
+          </label>
+          ${s.sfx_path ? `<button class="btn-danger" onclick="clearSfx('${s.id}')">×</button>` : ""}
+          <span class="muted">${s.sfx_path ? "OK: " + fileNameOnly(s.sfx_path) : "Нет"}</span>
+        </div>
+      </div>
+      <div class="grid3" style="margin-top:10px">
+        <div>
+          <label>Обрезать начало (сек)</label>
+          <input type="number" step="0.1" min="0" value="${s.trim_start || 0}"
+            onchange="saveSceneField('${s.id}', 'trim_start', Number(this.value))" />
+        </div>
+        <div>
+          <label>Обрезать конец (сек)</label>
+          <input type="number" step="0.1" min="0" value="${s.trim_end || 0}"
+            onchange="saveSceneField('${s.id}', 'trim_end', Number(this.value))" />
+        </div>
+        <div>
+          <label>Громкость SFX (0.1–1.5)</label>
+          <input type="number" step="0.1" min="0.1" max="1.5" value="${s.sfx_volume ?? 0.65}"
+            onchange="saveSceneField('${s.id}', 'sfx_volume', Number(this.value))" />
+        </div>
+      </div>
+    </div>
+  `).join("");
+}
+
+window.saveSceneField = async (sceneId, field, value) => {
+  await api("/api/scenes/" + sceneId, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ [field]: value }),
+  });
+};
+
+window.removeScene = async (sceneId) => {
+  await api("/api/scenes/" + sceneId, { method: "DELETE" });
+  await openProject(currentProject.id);
+};
+
+window.clearSfx = async (sceneId) => {
+  await api(`/api/scenes/${sceneId}/sfx`, { method: "DELETE" });
+  await openProject(currentProject.id);
+};
+
+window.moveScene = async (idx, dir) => {
+  const ids = currentProject.scenes.map(s => s.id);
+  const target = idx + dir;
+  if (target < 0 || target >= ids.length) return;
+  [ids[idx], ids[target]] = [ids[target], ids[idx]];
+  currentProject = await api(`/api/projects/${currentProject.id}/reorder`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ scene_ids: ids }),
+  });
+  renderScriptScenes();
+  renderEditScenes();
+};
+
+window.uploadSceneFile = async (sceneId, kind, file) => {
+  if (!file) return;
+  const form = new FormData();
+  form.append("file", file);
+  await api(`/api/scenes/${sceneId}/upload-${kind}`, { method: "POST", body: form });
+  await openProject(currentProject.id);
+};
+
+// ---------- Ассеты проекта и настройки ----------
+async function saveProjectSettings() {
+  if (!currentProject) return;
+  await api("/api/projects/" + currentProject.id, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      format: document.getElementById("formatSelect").value,
+      subtitles_enabled: document.getElementById("subsCheck").checked,
+      keep_video_length: document.getElementById("keepLenCheck").checked,
+      music_ducking: document.getElementById("duckingCheck").checked,
+      music_volume: Number(document.getElementById("volRange").value) / 100,
+      transition_type: document.getElementById("transitionSelect").value,
+      transition_duration: Number(document.getElementById("transitionDurInput").value) || 0.4,
+      color_preset: document.getElementById("colorPresetSelect").value,
+      logo_position: document.getElementById("logoPosSelect").value,
+      logo_opacity: Number(document.getElementById("logoOpRange").value) / 100,
+    }),
+  });
+}
+
+[
+  "formatSelect", "subsCheck", "keepLenCheck", "duckingCheck",
+  "volRange", "transitionSelect", "transitionDurInput",
+  "colorPresetSelect", "logoPosSelect", "logoOpRange"
+].forEach(id => document.getElementById(id).addEventListener("change", saveProjectSettings));
+
+document.getElementById("volRange").addEventListener("input", (e) => {
+  document.getElementById("volText").textContent = e.target.value + "%";
+});
+document.getElementById("logoOpRange").addEventListener("input", (e) => {
+  document.getElementById("logoOpText").textContent = e.target.value + "%";
+});
+
+function bindAssetUpload(inputId, clearBtnId, assetType) {
+  document.getElementById(inputId).addEventListener("change", async (e) => {
+    const f = e.target.files[0];
+    if (!f) return;
+    const form = new FormData();
+    form.append("file", f);
+    await api(`/api/projects/${currentProject.id}/upload-asset/${assetType}`, { method: "POST", body: form });
+    await openProject(currentProject.id);
+    e.target.value = "";
+  });
+  document.getElementById(clearBtnId).addEventListener("click", async () => {
+    await api(`/api/projects/${currentProject.id}/asset/${assetType}`, { method: "DELETE" });
+    await openProject(currentProject.id);
+  });
+}
+
+bindAssetUpload("musicUpload", "clearMusicBtn", "music");
+bindAssetUpload("logoUpload", "clearLogoBtn", "logo");
+bindAssetUpload("introUpload", "clearIntroBtn", "intro");
+bindAssetUpload("outroUpload", "clearOutroBtn", "outro");
+bindAssetUpload("lutUpload", "clearLutBtn", "lut");
+
+// ---------- Рендер ----------
+document.getElementById("renderBtn").addEventListener("click", async () => {
+  const btn = document.getElementById("renderBtn");
+  const status = document.getElementById("renderStatus");
+  btn.disabled = true;
+  status.className = "status-msg";
+  status.textContent = "Идет рендер (переходы, цвет, логотип, субтитры, ducking)... Подождите 20–90 секунд.";
+  try {
+    await saveProjectSettings();
+    const res = await api(`/api/projects/${currentProject.id}/render`, { method: "POST" });
+    const url = res.download_url + "?t=" + Date.now();
+    document.getElementById("renderSummary").textContent =
+      `Готово! ${res.duration.toFixed(1)} сек · Сцен: ${res.scenes_count} · Переход: ${res.transition} · Субтитры: ${res.subtitle_source}`;
+    document.getElementById("outputVideo").src = url;
+    document.getElementById("downloadOutputLink").href = url;
+    document.getElementById("renderPreview").classList.remove("hidden");
+    status.className = "status-msg ok";
+    status.textContent = "Серия успешно собрана!";
+  } catch (err) {
+    status.className = "status-msg err";
+    status.textContent = err.message;
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+(async function init() {
+  await loadHealth();
+  await loadCharacters();
+  await loadProjects();
+})();
+</script>
+</body>
+</html>
