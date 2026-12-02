@@ -5,7 +5,6 @@ from __future__ import annotations
 from pathlib import Path
 
 from fastapi import APIRouter, HTTPException
-from pydantic import BaseModel
 from fastapi.responses import HTMLResponse, JSONResponse
 
 from app.services.agents.llm_client import get_llm_status
