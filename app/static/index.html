@@ -370,7 +370,7 @@ async function loadHealth() {
   document.getElementById("healthBadges").innerHTML = `
     <span class="badge ${h.ffmpeg ? "ok" : "err"}">FFmpeg: ${h.ffmpeg ? "OK" : "не найден"}</span>
     <span class="badge ${h.ollama_running && h.ollama_model_ready ? "ok" : "warn"}">
-      Ollama (${h.ollama_model}): ${h.ollama_running ? (h.ollama_model_ready ? "готов" : "скачайте модель") : "не запущена"}
+      AI Engine: ${h.ollama_running ? (h.ollama_model_ready ? "готов" : "скачайте модель") : "не запущена"}
     </span>
     <span class="badge ${h.whisper_available ? "ok" : "warn"}">
       Субтитры: ${h.whisper_available ? "Whisper" : "по репликам"}
