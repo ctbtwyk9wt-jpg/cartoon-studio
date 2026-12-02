@@ -361,3 +361,7 @@ def run_server(host: str = "127.0.0.1", port: int = 8765, open_browser: bool = T
 
 if __name__ == "__main__":
     run_server()
+
+from app.routes_agents import router as agents_router  # noqa: E402
+
+app.include_router(agents_router)
