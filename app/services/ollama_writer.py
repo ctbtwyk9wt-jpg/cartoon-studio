@@ -1,40 +1,64 @@
-"""Генерация сценариев и промптов для Syntx AI через локальную Ollama (qwen2.5:7b)."""
+"""Hybrid script & prompt generator supporting Cloud OpenAI-compatible APIs (Groq/OpenRouter/DeepSeek) and local Ollama."""
 
 from __future__ import annotations
 
 import json
+import os
 import urllib.error
 import urllib.request
 from typing import Any
 
+import httpx
+
 from app.config import OLLAMA_MODEL, OLLAMA_URL
+from app.services.agents.llm_client import _extract_json_block
+
+
+def _cloud_config() -> tuple[bool, str, str, str]:
+    provider = os.getenv("LLM_PROVIDER", "auto").strip().lower()
+    api_key = os.getenv("CLOUD_LLM_API_KEY", "").strip()
+    base_url = os.getenv("CLOUD_LLM_BASE_URL", "https://api.groq.com/openai/v1").rstrip("/")
+    model = os.getenv("CLOUD_LLM_MODEL", "openai/gpt-oss-120b").strip()
+    use_cloud = provider == "cloud" or (provider == "auto" and bool(api_key))
+    return use_cloud, base_url, api_key, model
 
 
 def check_ollama_status(
     ollama_url: str = OLLAMA_URL,
     model_name: str = OLLAMA_MODEL,
 ) -> dict[str, Any]:
-    """Проверяет доступность Ollama и наличие нужной модели."""
+    """Check active LLM availability (Cloud API if configured, otherwise local Ollama)."""
+    use_cloud, _base_url, api_key, cloud_model = _cloud_config()
+    if use_cloud and api_key:
+        return {
+            "running": True,
+            "model_ready": True,
+            "model": f"Cloud ({cloud_model})",
+            "installed_models": [cloud_model],
+        }
+
+    effective_url = os.getenv("OLLAMA_BASE_URL", ollama_url).rstrip("/")
+    effective_model = os.getenv("OLLAMA_MODEL", model_name)
     try:
-        req = urllib.request.Request(f"{ollama_url.rstrip('/')}/api/tags", method="GET")
+        req = urllib.request.Request(f"{effective_url}/api/tags", method="GET")
         with urllib.request.urlopen(req, timeout=2.5) as resp:
             data = json.loads(resp.read().decode("utf-8"))
         models = [m.get("name", "") for m in data.get("models", [])]
         has_model = any(
-            m == model_name or m.startswith(f"{model_name}:") or model_name.split(":")[0] in m
+            m == effective_model or m.startswith(f"{effective_model}:") or effective_model.split(":")[0] in m
             for m in models
         )
         return {
             "running": True,
             "model_ready": has_model,
-            "model": model_name,
+            "model": effective_model,
             "installed_models": models,
         }
     except Exception:  # noqa: BLE001
         return {
             "running": False,
             "model_ready": False,
-            "model": model_name,
+            "model": effective_model,
             "installed_models": [],
         }
 
@@ -48,9 +72,9 @@ You MUST return strictly valid JSON with this exact structure:
   "scenes": [
     {
       "character_name": "Name of main character in this shot (or 'Сцена')",
-      "image_prompt": "Detailed English prompt for Midjourney / Nano Banana Pro keyframe: include the character's exact visual description, pose, facial expression, setting, lighting, camera angle, and animation style",
+      "image_prompt": "Detailed English prompt for Midjourney / Flux keyframe: include the character's exact visual description, pose, facial expression, setting, lighting, camera angle, and animation style",
       "motion_prompt": "Concise English prompt for Kling / Veo Image-to-Video describing camera movement and character motion",
-      "dialogue": "Short spoken line in Russian for ElevenLabs voiceover (1-2 punchy sentences, max 18 words, or empty string if silent action)"
+      "dialogue": "Short spoken line in Russian for voiceover (1-2 punchy sentences, max 18 words, or empty string if silent action)"
     }
   ]
 }
@@ -70,7 +94,7 @@ def generate_script(
     ollama_url: str = OLLAMA_URL,
     model_name: str = OLLAMA_MODEL,
 ) -> dict[str, Any]:
-    """Отправляет запрос в локальную Ollama и возвращает распарсенный сценарий."""
+    """Generate a structured script via Cloud LLM API (if configured) or local Ollama."""
     char_lines = []
     for ch in characters:
         line = f"- {ch['name']}: {ch['visual_prompt']}"
@@ -89,39 +113,69 @@ def generate_script(
         f"Generate exactly {num_scenes} scenes as JSON."
     )
 
-    payload = {
-        "model": model_name,
-        "stream": False,
-        "format": "json",
-        "options": {"temperature": 0.7},
-        "messages": [
-            {"role": "system", "content": SYSTEM_PROMPT},
-            {"role": "user", "content": user_msg},
-        ],
-    }
+    use_cloud, cloud_base_url, cloud_api_key, cloud_model = _cloud_config()
 
-    req = urllib.request.Request(
-        f"{ollama_url.rstrip('/')}/api/chat",
-        data=json.dumps(payload).encode("utf-8"),
-        headers={"Content-Type": "application/json"},
-        method="POST",
-    )
+    if use_cloud:
+        if not cloud_api_key:
+            raise RuntimeError("CLOUD_LLM_API_KEY не задан в .env.")
+        payload = {
+            "model": cloud_model,
+            "temperature": 0.7,
+            "response_format": {"type": "json_object"},
+            "messages": [
+                {"role": "system", "content": SYSTEM_PROMPT},
+                {"role": "user", "content": user_msg},
+            ],
+        }
+        try:
+            with httpx.Client(timeout=90.0) as client:
+                resp = client.post(
+                    f"{cloud_base_url}/chat/completions",
+                    headers={"Authorization": f"Bearer {cloud_api_key}", "Content-Type": "application/json"},
+                    json=payload,
+                )
+                resp.raise_for_status()
+                raw = resp.json()
+        except Exception as exc:  # noqa: BLE001
+            raise RuntimeError(f"Ошибка Cloud LLM ({cloud_model}): {exc}") from exc
 
-    try:
-        with urllib.request.urlopen(req, timeout=180) as resp:
-            raw = json.loads(resp.read().decode("utf-8"))
-    except urllib.error.URLError as exc:
-        raise RuntimeError(
-            f"Не удалось подключиться к Ollama ({ollama_url}). "
-            f"Убедитесь, что Ollama запущена и модель скачана: ollama run {model_name}"
-        ) from exc
+        choices = raw.get("choices") or []
+        content = (choices[0].get("message", {}).get("content", "") if choices else "").strip()
+    else:
+        effective_url = os.getenv("OLLAMA_BASE_URL", ollama_url).rstrip("/")
+        effective_model = os.getenv("OLLAMA_MODEL", model_name)
+        payload = {
+            "model": effective_model,
+            "stream": False,
+            "format": "json",
+            "options": {"temperature": 0.7},
+            "messages": [
+                {"role": "system", "content": SYSTEM_PROMPT},
+                {"role": "user", "content": user_msg},
+            ],
+        }
+        req = urllib.request.Request(
+            f"{effective_url}/api/chat",
+            data=json.dumps(payload).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=180) as resp:
+                raw = json.loads(resp.read().decode("utf-8"))
+        except urllib.error.URLError as exc:
+            raise RuntimeError(
+                f"Не удалось подключиться к Ollama ({effective_url}). "
+                f"Убедитесь, что Ollama запущена и модель скачана: ollama run {effective_model}"
+            ) from exc
+        content = raw.get("message", {}).get("content", "").strip()
 
-    content = raw.get("message", {}).get("content", "").strip()
     if not content:
-        raise RuntimeError("Ollama вернула пустой ответ.")
+        raise RuntimeError("Модель вернула пустой ответ.")
 
+    cleaned = _extract_json_block(content)
     try:
-        parsed = json.loads(content)
+        parsed = json.loads(cleaned)
     except json.JSONDecodeError as exc:
         raise RuntimeError(f"Модель вернула некорректный JSON: {content[:300]}") from exc
 

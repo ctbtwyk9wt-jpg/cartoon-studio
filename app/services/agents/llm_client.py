@@ -131,7 +131,7 @@ class OpenAICompatibleClient:
         self.base_url = (
             base_url or os.getenv("CLOUD_LLM_BASE_URL", "https://api.groq.com/openai/v1")
         ).rstrip("/")
-        self.model = model or os.getenv("CLOUD_LLM_MODEL", "llama-3.3-70b-versatile")
+        self.model = model or os.getenv("CLOUD_LLM_MODEL", "openai/gpt-oss-120b")
         self.timeout = timeout or float(os.getenv("CLOUD_LLM_TIMEOUT", "60"))
         self._transport = transport
 
