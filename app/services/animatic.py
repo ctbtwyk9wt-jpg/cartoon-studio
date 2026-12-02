@@ -1,11 +1,13 @@
-"""Auto-Animatic generator: AI keyframe images + FFmpeg Ken Burns animation + free edge-tts voiceover."""
+"""Auto-Animatic generator: AI keyframe images (with retry/backoff) + varied FFmpeg Ken Burns motion + edge-tts."""
 
 from __future__ import annotations
 
 import asyncio
+import logging
 import os
 import re
 import subprocess
+import time
 import urllib.parse
 from pathlib import Path
 from typing import Any
@@ -14,11 +16,25 @@ import httpx
 
 from app import db
 
+logger = logging.getLogger(__name__)
+
 FFMPEG_BIN = os.getenv("FFMPEG_BIN", "ffmpeg")
 FFPROBE_BIN = os.getenv("FFPROBE_BIN", "ffprobe")
 
+ANIMATIC_IMAGE_DELAY_SEC = float(os.getenv("ANIMATIC_IMAGE_DELAY_SEC", "2.5"))
+ANIMATIC_IMAGE_RETRIES = int(os.getenv("ANIMATIC_IMAGE_RETRIES", "4"))
+ANIMATIC_IMAGE_BACKOFF_SEC = float(os.getenv("ANIMATIC_IMAGE_BACKOFF_SEC", "3.0"))
+
+CAMERA_MOTIONS: tuple[str, ...] = ("zoom_in", "pan_right", "zoom_out", "pan_left")
+
 CYRILLIC_RE = re.compile(r"[А-Яа-яЁё]")
 DEFAULT_FONT = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
+
+
+def pick_camera_motion(scene_number: int) -> str:
+    """Alternate camera motion per scene: zoom_in -> pan_right -> zoom_out -> pan_left."""
+    idx = (max(1, scene_number) - 1) % len(CAMERA_MOTIONS)
+    return CAMERA_MOTIONS[idx]
 
 
 def _detect_voice(text: str, requested_voice: str = "auto") -> str:
@@ -104,6 +120,16 @@ def render_fallback_frame(
     return output_png
 
 
+def _parse_retry_after(header_val: str | None, default_wait: float) -> float:
+    if not header_val:
+        return default_wait
+    try:
+        parsed = float(header_val.strip())
+        return max(1.0, min(parsed, 20.0))
+    except ValueError:
+        return default_wait
+
+
 def generate_scene_image(
     prompt: str,
     output_png: Path,
@@ -113,27 +139,55 @@ def generate_scene_image(
     width: int = 720,
     height: int = 1280,
     use_ai_images: bool = True,
+    max_retries: int | None = None,
+    retry_backoff_sec: float | None = None,
 ) -> tuple[Path, bool]:
-    """Fetch an AI illustration by image_prompt (Pollinations) or fall back to a storyboard PNG.
+    """Fetch an AI illustration by image_prompt (Pollinations) with retry/backoff, or fall back to a storyboard PNG.
 
     Returns (path, used_fallback).
     """
     output_png.parent.mkdir(parents=True, exist_ok=True)
+    retries = max(1, ANIMATIC_IMAGE_RETRIES if max_retries is None else max_retries)
+    backoff = ANIMATIC_IMAGE_BACKOFF_SEC if retry_backoff_sec is None else retry_backoff_sec
+
     if use_ai_images and prompt.strip():
         encoded = urllib.parse.quote(prompt.strip()[:450], safe="")
-        url = (
-            f"https://image.pollinations.ai/prompt/{encoded}"
-            f"?width={width}&height={height}&nologo=true&seed={1000 + scene_number}"
-        )
-        try:
-            with httpx.Client(timeout=35.0, follow_redirects=True) as client:
-                resp = client.get(url)
-                ctype = resp.headers.get("content-type", "")
-                if resp.status_code == 200 and ctype.startswith("image/") and len(resp.content) > 4096:
-                    output_png.write_bytes(resp.content)
-                    return output_png, False
-        except Exception:  # noqa: BLE001
-            pass
+        headers = {"User-Agent": "CartoonStudioAI/2.0"}
+        with httpx.Client(timeout=45.0, follow_redirects=True, headers=headers) as client:
+            for attempt in range(1, retries + 1):
+                seed = 1000 + scene_number * 10 + (attempt - 1)
+                url = (
+                    f"https://image.pollinations.ai/prompt/{encoded}"
+                    f"?width={width}&height={height}&nologo=true&seed={seed}"
+                )
+                wait_sec = backoff * attempt
+                try:
+                    resp = client.get(url)
+                    ctype = resp.headers.get("content-type", "")
+                    if resp.status_code == 200 and ctype.startswith("image/") and len(resp.content) > 4096:
+                        output_png.write_bytes(resp.content)
+                        return output_png, False
+                    wait_sec = _parse_retry_after(resp.headers.get("retry-after"), wait_sec)
+                    logger.warning(
+                        "Scene %s image attempt %s/%s got status=%s ctype=%s bytes=%s",
+                        scene_number,
+                        attempt,
+                        retries,
+                        resp.status_code,
+                        ctype,
+                        len(resp.content),
+                    )
+                except Exception as exc:  # noqa: BLE001
+                    logger.warning(
+                        "Scene %s image attempt %s/%s failed: %s",
+                        scene_number,
+                        attempt,
+                        retries,
+                        exc,
+                    )
+
+                if attempt < retries and wait_sec > 0:
+                    time.sleep(wait_sec)
 
     render_fallback_frame(
         output_png=output_png,
@@ -176,6 +230,49 @@ def generate_scene_voiceover(
     return None, 4.0
 
 
+def build_camera_filter(
+    motion: str,
+    frames: int,
+    width: int = 720,
+    height: int = 1280,
+    fps: int = 30,
+) -> str:
+    """Build an FFmpeg filtergraph string for smooth zoom-in, zoom-out, pan-left, or pan-right."""
+    max_frame = max(1, frames - 1)
+    # 2x pre-scale eliminates subpixel jitter during slow pans/zooms
+    up_w = width * 2
+    up_h = height * 2
+
+    if motion == "zoom_out":
+        zp = (
+            f"zoompan=z='1.16-0.16*on/{max_frame}':d={frames}:"
+            f"x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s={width}x{height}:fps={fps}"
+        )
+    elif motion == "pan_right":
+        zp = (
+            f"zoompan=z='1.15':d={frames}:"
+            f"x='(iw-iw/zoom)*on/{max_frame}':y='ih/2-(ih/zoom/2)':s={width}x{height}:fps={fps}"
+        )
+    elif motion == "pan_left":
+        zp = (
+            f"zoompan=z='1.15':d={frames}:"
+            f"x='(iw-iw/zoom)*(1-on/{max_frame})':y='ih/2-(ih/zoom/2)':s={width}x{height}:fps={fps}"
+        )
+    else:
+        # Default: zoom_in
+        zp = (
+            f"zoompan=z='1.0+0.16*on/{max_frame}':d={frames}:"
+            f"x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s={width}x{height}:fps={fps}"
+        )
+
+    return (
+        f"scale={up_w}:{up_h}:force_original_aspect_ratio=increase,"
+        f"crop={up_w}:{up_h},"
+        f"{zp},"
+        f"fps={fps},format=yuv420p"
+    )
+
+
 def animate_image_to_clip(
     image_png: Path,
     output_mp4: Path,
@@ -183,33 +280,26 @@ def animate_image_to_clip(
     width: int = 720,
     height: int = 1280,
     fps: int = 30,
+    motion: str = "zoom_in",
 ) -> Path:
-    """Turn a static scene PNG into a smooth Ken Burns zoom-in MP4 clip via FFmpeg."""
+    """Turn a static scene PNG into a smooth CFR Ken Burns MP4 clip with the requested camera motion."""
     output_mp4.parent.mkdir(parents=True, exist_ok=True)
-    frames = max(24, int(duration_sec * fps))
-
-    # Scale up slightly then smoothly zoom in with zoompan
-    vf = (
-        f"scale={width}:{height}:force_original_aspect_ratio=increase,"
-        f"crop={width}:{height},"
-        f"zoompan=z='min(zoom+0.0015,1.15)':d={frames}:"
-        f"x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s={width}x{height}:fps={fps},"
-        "format=yuv420p"
-    )
+    frames = max(fps, int(round(duration_sec * fps)))
+    vf = build_camera_filter(motion=motion, frames=frames, width=width, height=height, fps=fps)
 
     subprocess.run(
         [
             FFMPEG_BIN,
             "-y",
-            "-loop",
-            "1",
             "-i",
             str(image_png),
             "-vf",
             vf,
-            "-t",
-            f"{duration_sec:.2f}",
-            "-r", "30", "-c:v",
+            "-frames:v",
+            str(frames),
+            "-r",
+            str(fps),
+            "-c:v",
             "libx264",
             "-preset",
             "veryfast",
@@ -232,8 +322,9 @@ def generate_animatic_assets_for_project(
     overwrite: bool = False,
     use_ai_images: bool = True,
     use_tts: bool = True,
+    inter_scene_delay_sec: float | None = None,
 ) -> dict[str, Any]:
-    """Auto-generate Ken Burns MP4 clips and neural voiceovers for all scenes in a project."""
+    """Auto-generate Ken Burns MP4 clips (with alternating camera motion) and neural voiceovers for all scenes."""
     project = db.get_project(project_id)
     if not project:
         raise KeyError(f"Project not found: {project_id}")
@@ -244,6 +335,7 @@ def generate_animatic_assets_for_project(
 
     is_shorts = project.get("format", "shorts") == "shorts"
     width, height = (720, 1280) if is_shorts else (1280, 720)
+    delay_sec = ANIMATIC_IMAGE_DELAY_SEC if inter_scene_delay_sec is None else inter_scene_delay_sec
 
     projects_root = Path(os.getenv("PROJECTS_DIR", "./projects")).resolve()
     assets_dir = projects_root / project_id / "auto_assets"
@@ -252,6 +344,8 @@ def generate_animatic_assets_for_project(
     generated_clips = 0
     generated_voices = 0
     fallback_frames = 0
+    ai_image_calls = 0
+    camera_motions_used: list[str] = []
 
     for idx, scene in enumerate(scenes, start=1):
         sid = scene["id"]
@@ -274,9 +368,12 @@ def generate_animatic_assets_for_project(
         else:
             duration_sec = _probe_duration(Path(existing_audio), default=4.0)
 
-        # 2. Image + Ken Burns MP4 clip
+        # 2. Image (with inter-scene pacing + retry) + alternating Ken Burns MP4 clip
         existing_video = scene.get("video_path")
         if overwrite or not existing_video or not Path(existing_video).exists():
+            if use_ai_images and ai_image_calls > 0 and delay_sec > 0:
+                time.sleep(delay_sec)
+
             frame_png = assets_dir / f"scene_{idx:02d}_{sid}_frame.png"
             clip_mp4 = assets_dir / f"scene_{idx:02d}_{sid}_clip.mp4"
 
@@ -290,15 +387,20 @@ def generate_animatic_assets_for_project(
                 height=height,
                 use_ai_images=use_ai_images,
             )
+            if use_ai_images:
+                ai_image_calls += 1
             if used_fallback:
                 fallback_frames += 1
 
+            motion = pick_camera_motion(idx)
+            camera_motions_used.append(motion)
             animate_image_to_clip(
                 image_png=frame_png,
                 output_mp4=clip_mp4,
                 duration_sec=duration_sec,
                 width=width,
                 height=height,
+                motion=motion,
             )
             updates["video_path"] = str(clip_mp4)
             generated_clips += 1
@@ -312,5 +414,6 @@ def generate_animatic_assets_for_project(
         "generated_clips": generated_clips,
         "generated_voices": generated_voices,
         "fallback_frames": fallback_frames,
+        "camera_motions": camera_motions_used,
         "total_scenes": len(refreshed.get("scenes", [])) if refreshed else len(scenes),
     }

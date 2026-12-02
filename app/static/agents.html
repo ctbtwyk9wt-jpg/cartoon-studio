@@ -1106,7 +1106,7 @@
         const resp = await fetch(`/api/agents/projects/${activeProjectId}/auto-assets`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ voice: "auto", overwrite: false, use_ai_images: true, use_tts: true }),
+          body: JSON.stringify({ voice: "auto", overwrite: true, use_ai_images: true, use_tts: true }),
         });
         const data = await resp.json();
         document.getElementById("logPanel").classList.add("visible");
