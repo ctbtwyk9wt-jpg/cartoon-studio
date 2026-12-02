@@ -282,7 +282,7 @@ def _merge_scenes_with_transitions(
         next_v = f"xv{i}" if i < n - 1 else "vout"
         next_a = f"xa{i}" if i < n - 1 else "aout"
         filter_parts.append(
-            f"[{cur_v}][v{i}]xfade=transition={tr}:duration={td:.3f}:offset={offset:.3f}[{next_v}]"
+            f"[{cur_v}][v{i}]xfade=transition={tr}:duration={td:.3f}:offset={offset:.3f},fps=30[{next_v}]"
         )
         filter_parts.append(
             f"[{cur_a}][a{i}]acrossfade=d={td:.3f}:c1=tri:c2=tri[{next_a}]"
