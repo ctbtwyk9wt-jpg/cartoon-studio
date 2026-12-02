@@ -147,7 +147,7 @@
     </div>
 
     <div class="card">
-      <h2>Генерация сценария и промптов (Ollama qwen2.5:7b)</h2>
+      <h2>Генерация сценария и промптов (AI)</h2>
       <div class="grid2">
         <div>
           <label>Идея серии</label>
@@ -370,7 +370,7 @@ async function loadHealth() {
   document.getElementById("healthBadges").innerHTML = `
     <span class="badge ${h.ffmpeg ? "ok" : "err"}">FFmpeg: ${h.ffmpeg ? "OK" : "не найден"}</span>
     <span class="badge ${h.ollama_running && h.ollama_model_ready ? "ok" : "warn"}">
-      Ollama (${h.ollama_model}): ${h.ollama_running ? (h.ollama_model_ready ? "готов" : "скачайте модель") : "не запущена"}
+      AI Engine: ${h.ollama_running ? (h.ollama_model_ready ? "готов" : "скачайте модель") : "не запущена"}
     </span>
     <span class="badge ${h.whisper_available ? "ok" : "warn"}">
       Субтитры: ${h.whisper_available ? "Whisper" : "по репликам"}
@@ -511,7 +511,7 @@ document.getElementById("genScriptBtn").addEventListener("click", async () => {
   const btn = document.getElementById("genScriptBtn");
   btn.disabled = true;
   status.className = "status-msg";
-  status.textContent = "Ollama (qwen2.5:7b) пишет сценарий и промпты... Подождите 15–60 секунд.";
+  status.textContent = "AI Engine пишет сценарий и промпты... Подождите 15–60 секунд.";
   const checkedIds = Array.from(document.querySelectorAll("#charPicker input:checked")).map(i => i.value);
   try {
     currentProject = await api(`/api/projects/${currentProject.id}/generate-script`, {
@@ -776,5 +776,5 @@ document.getElementById("renderBtn").addEventListener("click", async () => {
   await loadProjects();
 })();
 </script>
-</body>
+<div style="position:fixed;bottom:18px;right:18px;z-index:999;"><a href="/agents" style="display:inline-flex;align-items:center;padding:8px 16px;border-radius:999px;background:#111827;color:#fff;text-decoration:none;font-weight:600;font-size:14px;margin-left:8px;">4. AI Crew &amp; Chat</a></div></body>
 </html>
