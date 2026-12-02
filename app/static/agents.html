@@ -565,7 +565,10 @@
           <label for="scenesInput">Scenes</label>
           <input id="scenesInput" type="number" min="1" max="20" value="4" />
         </div>
-        <button class="btn" id="runBtn">Assemble &amp; Run Crew</button>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <button class="btn" id="runBtn">Assemble &amp; Run Crew</button>
+          <button class="btn btn-green" id="autoAssetsBtn">🎬 Auto-Clips &amp; Voice</button>
+        </div>
         <label class="check-row">
           <input type="checkbox" id="checkpointToggle" checked />
           Pause at checkpoints (after Story Architect &amp; Storyboard Lead) for review
@@ -1092,6 +1095,39 @@
         document.getElementById("providerPill").textContent = `${icon}: ${info.model}`;
       })
       .catch(() => {});
+
+
+    document.getElementById("autoAssetsBtn").addEventListener("click", async () => {
+      if (!activeProjectId) return;
+      const btn = document.getElementById("autoAssetsBtn");
+      btn.disabled = true;
+      btn.textContent = "Generating clips & voice...";
+      try {
+        const resp = await fetch(`/api/agents/projects/${activeProjectId}/auto-assets`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ voice: "auto", overwrite: false, use_ai_images: true, use_tts: true }),
+        });
+        const data = await resp.json();
+        document.getElementById("logPanel").classList.add("visible");
+        if (!resp.ok) {
+          document.getElementById("runStatusBadge").textContent = "error";
+          document.getElementById("jsonPreview").textContent = JSON.stringify(data, null, 2);
+          return;
+        }
+        document.getElementById("runStatusBadge").textContent = "assets ready";
+        document.getElementById("logsContainer").innerHTML = `
+          <div class="log-item">
+            <div class="log-meta"><strong>Auto-Animatic Engine</strong> · Ready to render</div>
+            <div>Generated ${data.generated_clips} MP4 clip(s) and ${data.generated_voices} voiceover(s)! Open <a href="/" style="color:#60a5fa;">Studio → Tab 2 (Монтаж и эффекты)</a> to render your final MP4.</div>
+          </div>
+        `;
+        document.getElementById("jsonPreview").textContent = JSON.stringify(data, null, 2);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "🎬 Auto-Clips & Voice";
+      }
+    });
 
     init();
   </script>

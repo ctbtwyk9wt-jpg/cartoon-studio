@@ -8,3 +8,4 @@ alembic>=1.14.0,<2.0
 psycopg[binary]>=3.2.0,<3.3
 faster-whisper>=1.0.3,<1.2
 pyinstaller>=6.10.0,<7.0
+edge-tts>=6.1.12,<8.0
