@@ -1,7 +1,8 @@
-"""PMO Orchestrator coordinating the talent pool, checkpoints, and DB sync."""
+"""Showrunner Orchestrator coordinating pipeline stages, checkpoints, DB sync, and 1-on-1 / group chat."""
 
 from __future__ import annotations
 
+import json
 import uuid
 from datetime import datetime, timezone
 from typing import Any
@@ -9,6 +10,10 @@ from typing import Any
 from app import db
 from app.services.agents.llm_client import LLMClient, OllamaJSONClient
 from app.services.agents.schemas import (
+    AGENT_MAP,
+    AgentChatReply,
+    AgentChatRequest,
+    AgentChatResponse,
     AgentLogEntry,
     AgentRunRequest,
     AgentRunState,
@@ -16,46 +21,46 @@ from app.services.agents.schemas import (
     CheckpointApprovalRequest,
 )
 from app.services.agents.specialists import (
-    DirectorAgent,
-    MusicianAgent,
-    ScriptWriterAgent,
-    SocialPackagerAgent,
-    SubtitleExpertAgent,
-    VideoCreatorAgent,
-    VideoEditorAgent,
-    VisualDesignerAgent,
+    ArtStylistAgent,
+    CaptionStylistAgent,
+    DistributionPackAgent,
+    MotionEngineerAgent,
+    SoundDesignerAgent,
+    StoryArchitectAgent,
+    StoryboardLeadAgent,
+    TimelineAssemblerAgent,
 )
 
 CORE_STAGES: list[AgentStage] = [
-    "script_writer",
-    "director",
-    "visual_designer",
-    "video_creator",
-    "video_editor",
+    "story_architect",
+    "storyboard_lead",
+    "art_stylist",
+    "motion_engineer",
+    "timeline_assembler",
 ]
 
-SOCIAL_IDS = {"youtube_expert", "instagram_expert", "tiktok_expert", "growth_expert"}
-CHECKPOINT_STAGES: set[AgentStage] = {"script_writer", "director"}
+DISTRIBUTION_IDS = {"shorts_packager", "reels_specialist", "retention_coach", "launch_strategist"}
+CHECKPOINT_STAGES: set[AgentStage] = {"story_architect", "storyboard_lead"}
 
 
 def _utc_now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
-class PMOOrchestrator:
-    """Coordinates multi-agent episode generation with talent pool selection and checkpoints."""
+class ShowrunnerOrchestrator:
+    """Coordinates multi-agent episode generation, checkpoints, and direct/group chat."""
 
     def __init__(self, llm: LLMClient | None = None) -> None:
         self.llm: LLMClient = llm or OllamaJSONClient()
         self._runs: dict[str, AgentRunState] = {}
-        self._script_writer = ScriptWriterAgent()
-        self._director = DirectorAgent()
-        self._visual_designer = VisualDesignerAgent()
-        self._video_creator = VideoCreatorAgent()
-        self._video_editor = VideoEditorAgent()
-        self._subtitle_expert = SubtitleExpertAgent()
-        self._musician = MusicianAgent()
-        self._social_packager = SocialPackagerAgent()
+        self._story_architect = StoryArchitectAgent()
+        self._storyboard_lead = StoryboardLeadAgent()
+        self._art_stylist = ArtStylistAgent()
+        self._motion_engineer = MotionEngineerAgent()
+        self._timeline_assembler = TimelineAssemblerAgent()
+        self._caption_stylist = CaptionStylistAgent()
+        self._sound_designer = SoundDesignerAgent()
+        self._distribution_pack = DistributionPackAgent()
 
     def _log(self, state: AgentRunState, agent_id: str, agent_name: str, stage: str, message: str) -> None:
         state.logs.append(
@@ -77,15 +82,85 @@ class PMOOrchestrator:
             return [r for r in runs if r.project_id == project_id]
         return runs
 
+    # ---------- 1-on-1 & Group Chat ----------
+
+    def _build_project_context(self, project_id: str | None) -> str:
+        parts: list[str] = []
+        if project_id:
+            proj = db.get_project(project_id)
+            if proj:
+                parts.append(
+                    f"Active project: '{proj['title']}' (format={proj['format']}, idea='{proj['idea']}', "
+                    f"scenes={len(proj.get('scenes', []))})."
+                )
+        chars = db.list_characters()
+        if chars:
+            names = ", ".join(c["name"] for c in chars[:8])
+            parts.append(f"Character Library: {names}.")
+        return " ".join(parts)
+
+    def chat_with_agents(self, req: AgentChatRequest) -> AgentChatResponse:
+        profiles = []
+        for aid in req.agent_ids:
+            profile = AGENT_MAP.get(aid)
+            if not profile:
+                raise KeyError(f"Unknown agent id: {aid}")
+            profiles.append(profile)
+
+        mode = "group" if len(profiles) > 1 else "direct"
+        context_note = self._build_project_context(req.project_id)
+        team_names = ", ".join(p.name for p in profiles)
+
+        base_messages: list[dict[str, str]] = []
+        for item in req.history[-10:]:
+            prefix = f"[{item.agent_name}]: " if item.role == "assistant" and item.agent_name else ""
+            base_messages.append({"role": item.role, "content": f"{prefix}{item.content}"})
+        base_messages.append({"role": "user", "content": req.message})
+
+        replies: list[AgentChatReply] = []
+        running_thread = list(base_messages)
+
+        for profile in profiles:
+            group_hint = (
+                f"You are in a group chat with: {team_names}. "
+                "Keep your reply focused on your own specialty (2-4 concise sentences or bullet points) "
+                "and build on what teammates already said without repeating them."
+                if mode == "group"
+                else "Answer concisely and practically in your specialist role."
+            )
+            system_prompt = (
+                f"{profile.system_persona}\n"
+                f"{group_hint}\n"
+                "Respond in the same language as the user's message."
+            )
+            if context_note:
+                system_prompt += f"\nStudio context: {context_note}"
+
+            content = self.llm.generate_chat(system_prompt, running_thread)
+            reply = AgentChatReply(
+                agent_id=profile.id,
+                agent_name=profile.name,
+                badge=profile.badge,
+                color=profile.color,
+                content=content,
+                timestamp=_utc_now(),
+            )
+            replies.append(reply)
+            running_thread.append({"role": "assistant", "content": f"[{profile.name}]: {content}"})
+
+        return AgentChatResponse(mode=mode, replies=replies)
+
+    # ---------- Structured Multi-Agent Pipeline ----------
+
     def _build_stage_plan(self, selected_agents: list[str]) -> list[AgentStage]:
         selected = set(selected_agents)
         plan: list[AgentStage] = list(CORE_STAGES)
-        if "subtitle_expert" in selected:
-            plan.append("subtitle_expert")
-        if "musician" in selected:
-            plan.append("musician")
-        if selected.intersection(SOCIAL_IDS):
-            plan.append("social_packager")
+        if "caption_stylist" in selected:
+            plan.append("caption_stylist")
+        if "sound_designer" in selected:
+            plan.append("sound_designer")
+        if selected.intersection(DISTRIBUTION_IDS):
+            plan.append("distribution_pack")
         return plan
 
     def start_run(self, project_id: str, req: AgentRunRequest) -> AgentRunState:
@@ -119,11 +194,11 @@ class PMOOrchestrator:
         self._runs[state.run_id] = state
         self._log(
             state,
-            "pmo",
-            "PMO",
+            "showrunner",
+            "Showrunner",
             "init",
             f"Locked in: {req.num_scenes}-scene episode for '{project['title']}' with "
-            f"{len(active_stages)} active stages. Assembling specialists from the talent pool.",
+            f"{len(active_stages)} active stages. Crew assembled.",
         )
 
         return self._advance(state)
@@ -138,8 +213,8 @@ class PMOOrchestrator:
         if req.approved:
             self._log(
                 state,
-                "pmo",
-                "PMO",
+                "showrunner",
+                "Showrunner",
                 "checkpoint",
                 f"Checkpoint approved. Handing off to '{state.next_stage}'.",
             )
@@ -151,8 +226,8 @@ class PMOOrchestrator:
         state.status = "running"
         self._log(
             state,
-            "pmo",
-            "PMO",
+            "showrunner",
+            "Showrunner",
             "checkpoint",
             f"Revision requested for '{last_stage}': {req.feedback.strip() or 'refine output'}.",
         )
@@ -176,8 +251,8 @@ class PMOOrchestrator:
                     state.status = "awaiting_approval"
                     self._log(
                         state,
-                        "pmo",
-                        "PMO",
+                        "showrunner",
+                        "Showrunner",
                         "checkpoint",
                         f"Paused at checkpoint after '{stage}'. Review output and approve to continue.",
                     )
@@ -190,8 +265,8 @@ class PMOOrchestrator:
             state.status = "completed"
             self._log(
                 state,
-                "pmo",
-                "PMO",
+                "showrunner",
+                "Showrunner",
                 "complete",
                 f"Pipeline complete. Synced {state.synced_scene_count} scenes and timeline settings to project.",
             )
@@ -199,12 +274,12 @@ class PMOOrchestrator:
         except Exception as exc:
             state.status = "failed"
             state.error = str(exc)
-            self._log(state, "pmo", "PMO", "error", f"Pipeline failed: {exc}")
+            self._log(state, "showrunner", "Showrunner", "error", f"Pipeline failed: {exc}")
             return state
 
     def _execute_stage(self, state: AgentRunState, stage: AgentStage, feedback: str = "") -> None:
-        if stage == "script_writer":
-            out = self._script_writer.run(
+        if stage == "story_architect":
+            out = self._story_architect.run(
                 self.llm,
                 goal=state.goal,
                 num_scenes=state.num_scenes,
@@ -214,104 +289,104 @@ class PMOOrchestrator:
             state.script = out
             self._log(
                 state,
-                self._script_writer.agent_id,
-                self._script_writer.agent_name,
+                self._story_architect.agent_id,
+                self._story_architect.agent_name,
                 stage,
                 f"Drafted script ({len(out.beats)} beats): {out.logline}",
             )
-        elif stage == "director":
+        elif stage == "storyboard_lead":
             assert state.script is not None
-            out = self._director.run(self.llm, state.script, state.style_note, feedback=feedback)
+            out = self._storyboard_lead.run(self.llm, state.script, state.style_note, feedback=feedback)
             state.storyboard = out
             self._log(
                 state,
-                self._director.agent_id,
-                self._director.agent_name,
+                self._storyboard_lead.agent_id,
+                self._storyboard_lead.agent_name,
                 stage,
                 f"Created storyboard ({len(out.shots)} shots). Style: {out.global_visual_style}",
             )
-        elif stage == "visual_designer":
+        elif stage == "art_stylist":
             assert state.storyboard is not None
-            out = self._visual_designer.run(
+            out = self._art_stylist.run(
                 self.llm, state.storyboard, state.selected_characters, feedback=feedback
             )
             state.visuals = out
             self._log(
                 state,
-                self._visual_designer.agent_id,
-                self._visual_designer.agent_name,
+                self._art_stylist.agent_id,
+                self._art_stylist.agent_name,
                 stage,
-                f"Generated {len(out.prompts)} consistent keyframe image prompts.",
+                f"Generated {len(out.prompts)} consistent keyframe prompts.",
             )
-        elif stage == "video_creator":
+        elif stage == "motion_engineer":
             assert state.storyboard is not None and state.visuals is not None
-            out = self._video_creator.run(self.llm, state.storyboard, state.visuals, feedback=feedback)
+            out = self._motion_engineer.run(self.llm, state.storyboard, state.visuals, feedback=feedback)
             state.motions = out
             self._log(
                 state,
-                self._video_creator.agent_id,
-                self._video_creator.agent_name,
+                self._motion_engineer.agent_id,
+                self._motion_engineer.agent_name,
                 stage,
                 f"Generated {len(out.prompts)} R2V motion prompts.",
             )
-        elif stage == "video_editor":
+        elif stage == "timeline_assembler":
             assert state.storyboard is not None
-            out = self._video_editor.run(self.llm, state.storyboard, feedback=feedback)
+            out = self._timeline_assembler.run(self.llm, state.storyboard, feedback=feedback)
             state.editor_plan = out
             self._log(
                 state,
-                self._video_editor.agent_id,
-                self._video_editor.agent_name,
+                self._timeline_assembler.agent_id,
+                self._timeline_assembler.agent_name,
                 stage,
                 f"Prepared FFmpeg timeline: transition={out.transition_type}, "
                 f"color={out.color_preset}, ducking={out.music_ducking}.",
             )
-        elif stage == "subtitle_expert":
+        elif stage == "caption_stylist":
             assert state.script is not None
-            out = self._subtitle_expert.run(self.llm, state.script, feedback=feedback)
+            out = self._caption_stylist.run(self.llm, state.script, feedback=feedback)
             state.subtitle_plan = out
             self._log(
                 state,
-                self._subtitle_expert.agent_id,
-                self._subtitle_expert.agent_name,
+                self._caption_stylist.agent_id,
+                self._caption_stylist.agent_name,
                 stage,
-                f"Configured subtitles (mode={out.subtitle_mode}, hook='{out.opening_hook_caption}').",
+                f"Configured captions (mode={out.subtitle_mode}, hook='{out.opening_hook_caption}').",
             )
-        elif stage == "musician":
+        elif stage == "sound_designer":
             assert state.script is not None
-            out = self._musician.run(self.llm, state.script, feedback=feedback)
+            out = self._sound_designer.run(self.llm, state.script, feedback=feedback)
             state.music_plan = out
             self._log(
                 state,
-                self._musician.agent_id,
-                self._musician.agent_name,
+                self._sound_designer.agent_id,
+                self._sound_designer.agent_name,
                 stage,
                 f"Designed audio brief: {out.bgm_genre} ({out.bpm} BPM, volume={out.music_volume}).",
             )
-        elif stage == "social_packager":
+        elif stage == "distribution_pack":
             assert state.script is not None
             selected = set(state.selected_agents)
             platforms = []
-            if "youtube_expert" in selected:
+            if "shorts_packager" in selected:
                 platforms.append("YouTube Shorts")
-            if "instagram_expert" in selected:
+            if "reels_specialist" in selected:
                 platforms.append("Instagram Reels")
-            if "tiktok_expert" in selected:
-                platforms.append("TikTok")
+            if "retention_coach" in selected:
+                platforms.append("Vertical Feed")
             if not platforms:
                 platforms = ["YouTube Shorts"]
-            out = self._social_packager.run(
+            out = self._distribution_pack.run(
                 self.llm,
                 state.script,
                 platforms=platforms,
-                include_growth="growth_expert" in selected,
+                include_strategy="launch_strategist" in selected,
                 feedback=feedback,
             )
             state.social_package = out
             self._log(
                 state,
-                "youtube_expert" if "youtube_expert" in selected else "growth_expert",
-                "Social & Growth Experts",
+                "shorts_packager",
+                "Distribution & Strategy Crew",
                 stage,
                 f"Packaged metadata & hooks for {len(out.platforms)} platform(s).",
             )
@@ -367,4 +442,6 @@ class PMOOrchestrator:
             db.update_project(state.project_id, project_updates)
 
 
-default_orchestrator = PMOOrchestrator()
+# Keep alias PMOOrchestrator for backward compatibility
+PMOOrchestrator = ShowrunnerOrchestrator
+default_orchestrator = ShowrunnerOrchestrator()

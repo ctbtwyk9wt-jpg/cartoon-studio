@@ -1,4 +1,4 @@
-"""Specialized AI agents for Cartoon Studio production & social packaging."""
+"""Specialized AI crew agents for Cartoon Studio production & distribution."""
 
 from __future__ import annotations
 
@@ -18,9 +18,9 @@ from app.services.agents.schemas import (
 )
 
 
-class ScriptWriterAgent:
-    agent_id = "script_writer"
-    agent_name = "Drama script writer"
+class StoryArchitectAgent:
+    agent_id = "story_architect"
+    agent_name = "Story Architect"
 
     def run(
         self,
@@ -42,7 +42,7 @@ class ScriptWriterAgent:
             ensure_ascii=False,
         )
         system_prompt = (
-            "You are a Drama Script Writer for animated short films. "
+            "You are the Story Architect for an animated studio. "
             "Write a tight, engaging episode script broken into numbered beats with clear dialogue."
         )
         user_prompt = (
@@ -55,9 +55,9 @@ class ScriptWriterAgent:
         return llm.generate_structured(system_prompt, user_prompt, ScriptOutput)
 
 
-class DirectorAgent:
-    agent_id = "director"
-    agent_name = "Drama director"
+class StoryboardLeadAgent:
+    agent_id = "storyboard_lead"
+    agent_name = "Storyboard Lead"
 
     def run(
         self,
@@ -67,7 +67,7 @@ class DirectorAgent:
         feedback: str = "",
     ) -> DirectorOutput:
         system_prompt = (
-            "You are a Drama Director. Convert the script beats into an executable storyboard "
+            "You are the Storyboard Lead. Convert script beats into an executable storyboard "
             "with global visual style, camera framing, setting, lighting, and shot duration."
         )
         user_prompt = (
@@ -79,9 +79,9 @@ class DirectorAgent:
         return llm.generate_structured(system_prompt, user_prompt, DirectorOutput)
 
 
-class VisualDesignerAgent:
-    agent_id = "visual_designer"
-    agent_name = "Drama visual designer"
+class ArtStylistAgent:
+    agent_id = "art_stylist"
+    agent_name = "Art & Keyframe Stylist"
 
     def run(
         self,
@@ -102,7 +102,7 @@ class VisualDesignerAgent:
             ensure_ascii=False,
         )
         system_prompt = (
-            "You are a Drama Visual Designer. Generate consistent keyframe image prompts "
+            "You are the Art & Keyframe Stylist. Generate consistent keyframe image prompts "
             "for every shot in the storyboard while keeping character appearance locked across scenes."
         )
         user_prompt = (
@@ -110,13 +110,13 @@ class VisualDesignerAgent:
             f"Storyboard JSON:\n{storyboard.model_dump_json(indent=2)}\n"
         )
         if feedback:
-            user_prompt += f"Visual designer revision feedback: {feedback}\n"
+            user_prompt += f"Art stylist revision feedback: {feedback}\n"
         return llm.generate_structured(system_prompt, user_prompt, VisualDesignerOutput)
 
 
-class VideoCreatorAgent:
-    agent_id = "video_creator"
-    agent_name = "Drama video creator"
+class MotionEngineerAgent:
+    agent_id = "motion_engineer"
+    agent_name = "Motion Prompt Engineer"
 
     def run(
         self,
@@ -126,7 +126,7 @@ class VideoCreatorAgent:
         feedback: str = "",
     ) -> VideoCreatorOutput:
         system_prompt = (
-            "You are a Drama Video Creator. Write concise reference-to-video (R2V) motion prompts "
+            "You are the Motion Prompt Engineer. Write concise reference-to-video (R2V) motion prompts "
             "describing camera movement, character gestures, and micro-motion for each scene."
         )
         user_prompt = (
@@ -138,9 +138,9 @@ class VideoCreatorAgent:
         return llm.generate_structured(system_prompt, user_prompt, VideoCreatorOutput)
 
 
-class VideoEditorAgent:
-    agent_id = "video_editor"
-    agent_name = "Video editor"
+class TimelineAssemblerAgent:
+    agent_id = "timeline_assembler"
+    agent_name = "Timeline Assembler"
 
     def run(
         self,
@@ -149,7 +149,7 @@ class VideoEditorAgent:
         feedback: str = "",
     ) -> VideoEditorOutput:
         system_prompt = (
-            "You are a Video Editor for an FFmpeg-based cartoon studio. "
+            "You are the Timeline Assembler for an FFmpeg-based cartoon studio. "
             "Recommend timeline settings: transition_type (fade, wipeleft, dissolve, none), "
             "transition_duration, color_preset (none, warm, cool, vibrant, cinematic), "
             "music_ducking, subtitles_enabled, and optional per-scene trims."
@@ -160,9 +160,9 @@ class VideoEditorAgent:
         return llm.generate_structured(system_prompt, user_prompt, VideoEditorOutput)
 
 
-class SubtitleExpertAgent:
-    agent_id = "subtitle_expert"
-    agent_name = "Subtitle Expert"
+class CaptionStylistAgent:
+    agent_id = "caption_stylist"
+    agent_name = "Caption Stylist"
 
     def run(
         self,
@@ -171,18 +171,18 @@ class SubtitleExpertAgent:
         feedback: str = "",
     ) -> SubtitlePlanOutput:
         system_prompt = (
-            "You are a Subtitle Expert for short-form animated videos using faster-whisper and ASS styling. "
+            "You are the Caption Stylist for animated shorts using faster-whisper and ASS styling. "
             "Return subtitle_mode ('auto' or 'script'), font_style, highlight_keywords, and opening_hook_caption."
         )
         user_prompt = f"Script JSON:\n{script.model_dump_json(indent=2)}\n"
         if feedback:
-            user_prompt += f"Subtitle feedback: {feedback}\n"
+            user_prompt += f"Caption feedback: {feedback}\n"
         return llm.generate_structured(system_prompt, user_prompt, SubtitlePlanOutput)
 
 
-class MusicianAgent:
-    agent_id = "musician"
-    agent_name = "Musician"
+class SoundDesignerAgent:
+    agent_id = "sound_designer"
+    agent_name = "Sound & BGM Designer"
 
     def run(
         self,
@@ -191,36 +191,36 @@ class MusicianAgent:
         feedback: str = "",
     ) -> MusicianOutput:
         system_prompt = (
-            "You are a Musician & Sound Designer for cartoon shorts. "
+            "You are the Sound & BGM Designer for cartoon shorts. "
             "Recommend BGM genre, BPM, music_volume (0.10 to 0.30), music_ducking, and SFX cues."
         )
         user_prompt = f"Script JSON:\n{script.model_dump_json(indent=2)}\n"
         if feedback:
-            user_prompt += f"Music feedback: {feedback}\n"
+            user_prompt += f"Sound feedback: {feedback}\n"
         return llm.generate_structured(system_prompt, user_prompt, MusicianOutput)
 
 
-class SocialPackagerAgent:
-    agent_id = "social_packager"
-    agent_name = "Social & Growth Experts"
+class DistributionPackAgent:
+    agent_id = "distribution_pack"
+    agent_name = "Distribution & Strategy Crew"
 
     def run(
         self,
         llm: LLMClient,
         script: ScriptOutput,
         platforms: list[str],
-        include_growth: bool = False,
+        include_strategy: bool = False,
         feedback: str = "",
     ) -> SocialPackageOutput:
         system_prompt = (
-            "You are a team of Social Platform & Growth Experts (YouTube, Instagram, TikTok, Growth). "
+            "You are the Distribution & Strategy Crew (YouTube Shorts, Instagram Reels, Vertical Feeds, Launch Strategy). "
             "Score how well the episode fits each requested platform and generate tailored titles, hooks, captions, and hashtags."
         )
         user_prompt = (
             f"Requested platforms: {', '.join(platforms)}\n"
-            f"Include publishing/growth strategy: {include_growth}\n"
+            f"Include release strategy: {include_strategy}\n"
             f"Script JSON:\n{script.model_dump_json(indent=2)}\n"
         )
         if feedback:
-            user_prompt += f"Social feedback: {feedback}\n"
+            user_prompt += f"Distribution feedback: {feedback}\n"
         return llm.generate_structured(system_prompt, user_prompt, SocialPackageOutput)

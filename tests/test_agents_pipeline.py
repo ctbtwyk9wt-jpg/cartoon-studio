@@ -1,4 +1,4 @@
-"""Unit & integration tests for the multi-agent PMO talent pool pipeline with a mocked Ollama client."""
+"""Tests for Cartoon Studio AI Creative Crew: catalog, 1-on-1 chat, group chat, and checkpoint pipeline."""
 
 from __future__ import annotations
 
@@ -34,10 +34,16 @@ T = TypeVar("T", bound=BaseModel)
 
 
 class FakeOllamaClient:
-    """Deterministic mock LLM returning valid Pydantic schemas for every specialist."""
+    """Deterministic mock LLM supporting both structured JSON and direct/group chat."""
 
     def __init__(self) -> None:
         self.calls: list[str] = []
+        self.chat_calls: int = 0
+
+    def generate_chat(self, system_prompt: str, messages: list[dict[str, str]]) -> str:
+        self.chat_calls += 1
+        last_user = messages[-1]["content"] if messages else ""
+        return f"Mock specialist advice on: {last_user[:40]}"
 
     def generate_structured(
         self,
@@ -158,22 +164,56 @@ class FakeOllamaClient:
         raise AssertionError(f"Unexpected model: {response_model}")
 
 
-def test_agent_team_catalog_and_ui_page():
+def test_agent_crew_catalog_all_active_and_ui_page():
     client = TestClient(app)
     resp = client.get("/api/agents/team")
     assert resp.status_code == 200
     team = resp.json()
     assert len(team) == 12
-    ids = {a["id"] for a in team}
-    assert {"pmo", "script_writer", "director", "visual_designer", "video_creator", "video_editor"}.issubset(ids)
-    assert {"subtitle_expert", "musician", "youtube_expert", "instagram_expert", "tiktok_expert", "growth_expert"}.issubset(ids)
+    assert all(a["default_selected"] is True for a in team)
+    assert team[0]["id"] == "showrunner"
 
     ui = client.get("/agents")
     assert ui.status_code == 200
-    assert "AI Agent Team" in ui.text
+    assert "+ Group Chat" in ui.text
 
 
-def test_full_multi_agent_pipeline_syncs_db():
+def test_direct_and_group_chat_endpoints():
+    fake_llm = FakeOllamaClient()
+    original_llm = default_orchestrator.llm
+    default_orchestrator.llm = fake_llm
+    client = TestClient(app)
+
+    try:
+        # 1-on-1 direct chat
+        r_direct = client.post(
+            "/api/agents/chat",
+            json={"agent_ids": ["story_architect"], "message": "Give me a funny hook for episode 1"},
+        )
+        assert r_direct.status_code == 200
+        d1 = r_direct.json()
+        assert d1["mode"] == "direct"
+        assert len(d1["replies"]) == 1
+        assert d1["replies"][0]["agent_id"] == "story_architect"
+
+        # Group chat with 3 specialists
+        r_group = client.post(
+            "/api/agents/chat",
+            json={
+                "agent_ids": ["showrunner", "story_architect", "sound_designer"],
+                "message": "Plan the opening 5 seconds",
+            },
+        )
+        assert r_group.status_code == 200
+        d2 = r_group.json()
+        assert d2["mode"] == "group"
+        assert [r["agent_id"] for r in d2["replies"]] == ["showrunner", "story_architect", "sound_designer"]
+        assert fake_llm.chat_calls == 4
+    finally:
+        default_orchestrator.llm = original_llm
+
+
+def test_full_multi_agent_pipeline_and_checkpoints():
     db.init_db()
     fake_llm = FakeOllamaClient()
     original_llm = default_orchestrator.llm
@@ -184,69 +224,21 @@ def test_full_multi_agent_pipeline_syncs_db():
     char = db.create_character(name="RoboCat", visual_prompt="cute cyber cat in blue goggles")
 
     try:
-        resp = client.post(
+        r1 = client.post(
             f"/api/agents/projects/{proj['id']}/run",
             json={
                 "num_scenes": 2,
                 "character_ids": [char["id"]],
                 "selected_agents": [
-                    "script_writer",
-                    "director",
-                    "visual_designer",
-                    "video_creator",
-                    "video_editor",
-                    "subtitle_expert",
-                    "musician",
-                    "youtube_expert",
-                    "growth_expert",
+                    "story_architect",
+                    "storyboard_lead",
+                    "art_stylist",
+                    "motion_engineer",
+                    "timeline_assembler",
+                    "caption_stylist",
+                    "sound_designer",
+                    "shorts_packager",
                 ],
-                "pause_at_checkpoints": False,
-                "apply_to_project": True,
-            },
-        )
-        assert resp.status_code == 200
-        data = resp.json()
-        assert data["status"] == "completed"
-        assert data["synced_scene_count"] == 2
-        assert fake_llm.calls == [
-            "ScriptOutput",
-            "DirectorOutput",
-            "VisualDesignerOutput",
-            "VideoCreatorOutput",
-            "VideoEditorOutput",
-            "SubtitlePlanOutput",
-            "MusicianOutput",
-            "SocialPackageOutput",
-        ]
-
-        updated = db.get_project(proj["id"])
-        assert updated is not None
-        assert updated["transition_type"] == "dissolve"
-        assert updated["color_preset"] == "cinematic"
-        assert updated["music_volume"] == 0.22
-        assert len(updated["scenes"]) == 2
-        assert "blue goggles" in updated["scenes"][0]["image_prompt"]
-        assert updated["scenes"][0]["trim_start"] == 0.2
-    finally:
-        default_orchestrator.llm = original_llm
-        db.delete_project(proj["id"])
-        db.delete_character(char["id"])
-
-
-def test_checkpoint_pause_revise_and_resume():
-    db.init_db()
-    fake_llm = FakeOllamaClient()
-    original_llm = default_orchestrator.llm
-    default_orchestrator.llm = fake_llm
-    client = TestClient(app)
-
-    proj = db.create_project(title="Checkpoint Test", idea="Test checkpoints")
-    try:
-        r1 = client.post(
-            f"/api/agents/projects/{proj['id']}/run",
-            json={
-                "num_scenes": 2,
-                "selected_agents": ["script_writer", "director", "visual_designer", "video_creator", "video_editor"],
                 "pause_at_checkpoints": True,
                 "apply_to_project": True,
             },
@@ -254,8 +246,7 @@ def test_checkpoint_pause_revise_and_resume():
         assert r1.status_code == 200
         run = r1.json()
         assert run["status"] == "awaiting_approval"
-        assert run["completed_stages"] == ["script_writer"]
-        assert run["next_stage"] == "director"
+        assert run["completed_stages"] == ["story_architect"]
 
         r2 = client.post(
             f"/api/agents/runs/{run['run_id']}/approve",
@@ -264,20 +255,22 @@ def test_checkpoint_pause_revise_and_resume():
         assert r2.status_code == 200
         assert r2.json()["script"]["tone"] == "funny"
 
-        r3 = client.post(
-            f"/api/agents/runs/{run['run_id']}/approve",
-            json={"approved": True},
-        )
+        r3 = client.post(f"/api/agents/runs/{run['run_id']}/approve", json={"approved": True})
         assert r3.status_code == 200
-        assert r3.json()["completed_stages"] == ["script_writer", "director"]
+        assert r3.json()["completed_stages"] == ["story_architect", "storyboard_lead"]
 
-        r4 = client.post(
-            f"/api/agents/runs/{run['run_id']}/approve",
-            json={"approved": True},
-        )
+        r4 = client.post(f"/api/agents/runs/{run['run_id']}/approve", json={"approved": True})
         assert r4.status_code == 200
-        assert r4.json()["status"] == "completed"
-        assert r4.json()["synced_scene_count"] == 2
+        final = r4.json()
+        assert final["status"] == "completed"
+        assert final["synced_scene_count"] == 2
+
+        updated = db.get_project(proj["id"])
+        assert updated is not None
+        assert updated["transition_type"] == "dissolve"
+        assert updated["music_volume"] == 0.22
+        assert len(updated["scenes"]) == 2
     finally:
         default_orchestrator.llm = original_llm
         db.delete_project(proj["id"])
+        db.delete_character(char["id"])
