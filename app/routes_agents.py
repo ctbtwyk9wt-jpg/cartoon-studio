@@ -10,7 +10,6 @@ from fastapi.responses import HTMLResponse, JSONResponse
 
 from app.services.agents.llm_client import get_llm_status
 from app.services.agents.orchestrator import default_orchestrator
-from app.services.animatic import generate_animatic_assets_for_project
 from app.services.agents.schemas import (
     AUTOMATION_PRESETS,
     AgentChatRequest,
@@ -128,27 +127,3 @@ def get_active_llm_provider() -> dict[str, str]:
     return get_llm_status(default_orchestrator.llm)
 
 
-class AutoAssetsRequest(BaseModel):
-    voice: str = "auto"
-    overwrite: bool = False
-    use_ai_images: bool = True
-    use_tts: bool = True
-
-
-@router.post("/api/agents/projects/{project_id}/auto-assets")
-def generate_project_auto_assets(project_id: str, req: AutoAssetsRequest) -> dict:
-    """Auto-generate illustrated Ken Burns MP4 clips + free edge-tts voiceovers for all scenes."""
-    try:
-        return generate_animatic_assets_for_project(
-            project_id=project_id,
-            voice=req.voice,
-            overwrite=req.overwrite,
-            use_ai_images=req.use_ai_images,
-            use_tts=req.use_tts,
-        )
-    except KeyError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-    except Exception as exc:
-        raise HTTPException(status_code=500, detail=f"Auto-animatic failed: {exc}") from exc
