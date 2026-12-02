@@ -147,7 +147,7 @@
     </div>
 
     <div class="card">
-      <h2>Генерация сценария и промптов (Ollama qwen2.5:7b)</h2>
+      <h2>Генерация сценария и промптов (AI)</h2>
       <div class="grid2">
         <div>
           <label>Идея серии</label>
@@ -511,7 +511,7 @@ document.getElementById("genScriptBtn").addEventListener("click", async () => {
   const btn = document.getElementById("genScriptBtn");
   btn.disabled = true;
   status.className = "status-msg";
-  status.textContent = "Ollama (qwen2.5:7b) пишет сценарий и промпты... Подождите 15–60 секунд.";
+  status.textContent = "AI Engine пишет сценарий и промпты... Подождите 15–60 секунд.";
   const checkedIds = Array.from(document.querySelectorAll("#charPicker input:checked")).map(i => i.value);
   try {
     currentProject = await api(`/api/projects/${currentProject.id}/generate-script`, {
