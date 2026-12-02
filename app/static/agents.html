@@ -4,6 +4,8 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Cartoon Studio — AI Creative Workspace</title>
+  <meta name="theme-color" content="#0f0f11" />
+  <link rel="manifest" href="/manifest.json" />
   <style>
     :root {
       --bg: #0f0f11;
@@ -445,14 +447,72 @@
       gap: 10px;
       background: #141417;
     }
+
+    /* Mobile top bar & slide-out drawer */
+    .mobile-bar {
+      display: none;
+      align-items: center;
+      justify-content: space-between;
+      padding: 12px 16px;
+      background: var(--sidebar);
+      border-bottom: 1px solid var(--border);
+      position: sticky;
+      top: 0;
+      z-index: 60;
+    }
+    .burger-btn {
+      background: #232329;
+      color: #fff;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 6px 11px;
+      font-size: 16px;
+      cursor: pointer;
+    }
+    .provider-pill {
+      font-size: 11px;
+      padding: 3px 8px;
+      border-radius: 999px;
+      background: #1e293b;
+      color: #93c5fd;
+      border: 1px solid #334155;
+      margin: 4px 8px 8px;
+      display: inline-block;
+      max-width: 100%;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    @media (max-width: 860px) {
+      .mobile-bar { display: flex; }
+      .sidebar {
+        position: fixed;
+        top: 0;
+        left: -280px;
+        bottom: 0;
+        width: 264px;
+        z-index: 90;
+        transition: left 0.2s ease;
+        box-shadow: 12px 0 32px rgba(0,0,0,0.6);
+      }
+      .sidebar.open { left: 0; }
+      .main { padding: 16px 14px 48px; }
+    }
+
   </style>
 </head>
 <body>
-  <aside class="sidebar">
+  <div class="mobile-bar">
+    <button class="burger-btn" id="burgerBtn">☰ Menu</button>
+    <strong style="font-size:15px;">Cartoon Studio AI</strong>
+    <button class="group-chat-btn" style="padding:6px 12px;font-size:12px;" id="mobileGroupBtn">+ Chat</button>
+  </div>
+  <aside class="sidebar" id="sidebarEl">
     <div class="brand">
       <span>Cartoon Studio AI</span>
       <span class="badge">v2</span>
     </div>
+    <div class="provider-pill" id="providerPill">Checking LLM...</div>
     <button class="nav-btn primary" id="newChatSideBtn">✦ New Chat</button>
     <button class="nav-btn active" data-view="crew">🎬 Creative Crew</button>
     <button class="nav-btn" data-view="automations">🤖 Automations</button>
@@ -1017,6 +1077,21 @@
 
     document.getElementById("approveBtn").addEventListener("click", () => sendCheckpoint(true));
     document.getElementById("reviseBtn").addEventListener("click", () => sendCheckpoint(false));
+
+
+    // Mobile drawer toggle
+    const sidebarEl = document.getElementById("sidebarEl");
+    document.getElementById("burgerBtn").addEventListener("click", () => sidebarEl.classList.toggle("open"));
+    document.getElementById("mobileGroupBtn").addEventListener("click", () => openChat(["showrunner", "story_architect"], true));
+    document.querySelectorAll(".sidebar .nav-btn").forEach(b => b.addEventListener("click", () => sidebarEl.classList.remove("open")));
+
+    fetch("/api/agents/provider")
+      .then(r => r.json())
+      .then(info => {
+        const icon = info.mode === "cloud" ? "☁️ Cloud" : "💻 Local";
+        document.getElementById("providerPill").textContent = `${icon}: ${info.model}`;
+      })
+      .catch(() => {});
 
     init();
   </script>

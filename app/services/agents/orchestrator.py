@@ -7,7 +7,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 from app import db
-from app.services.agents.llm_client import LLMClient, OllamaJSONClient
+from app.services.agents.llm_client import LLMClient, build_llm_client
 from app.services.agents.schemas import (
     AGENT_MAP,
     AGENT_TEAM_CATALOG,
@@ -54,7 +54,7 @@ class ShowrunnerOrchestrator:
     """Coordinates multi-agent episode generation, checkpoints, persona customization, and chat."""
 
     def __init__(self, llm: LLMClient | None = None) -> None:
-        self.llm: LLMClient = llm or OllamaJSONClient()
+        self.llm: LLMClient = llm or build_llm_client()
         self._runs: dict[str, AgentRunState] = {}
         self._custom_profiles: dict[str, AgentProfile] = {}
         self._story_architect = StoryArchitectAgent()

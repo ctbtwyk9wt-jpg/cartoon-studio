@@ -5,8 +5,9 @@ from __future__ import annotations
 from pathlib import Path
 
 from fastapi import APIRouter, HTTPException
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, JSONResponse
 
+from app.services.agents.llm_client import get_llm_status
 from app.services.agents.orchestrator import default_orchestrator
 from app.services.agents.schemas import (
     AUTOMATION_PRESETS,
@@ -101,3 +102,25 @@ def approve_or_revise_checkpoint(run_id: str, req: CheckpointApprovalRequest) ->
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+@router.get("/manifest.json", include_in_schema=False)
+def pwa_manifest() -> JSONResponse:
+    """PWA manifest so Cartoon Studio AI Workspace can be installed on mobile phones."""
+    return JSONResponse(
+        {
+            "name": "Cartoon Studio AI",
+            "short_name": "CartoonAI",
+            "start_url": "/agents",
+            "display": "standalone",
+            "background_color": "#0f0f11",
+            "theme_color": "#0f0f11",
+            "description": "Multi-agent AI cartoon production workspace.",
+        }
+    )
+
+
+@router.get("/api/agents/provider")
+def get_active_llm_provider() -> dict[str, str]:
+    """Return active LLM backend mode (cloud vs local) and model name without exposing secrets."""
+    return get_llm_status(default_orchestrator.llm)
