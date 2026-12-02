@@ -270,8 +270,8 @@ def _merge_scenes_with_transitions(
     filter_parts: list[str] = []
     # Нормализуем таймбазы всех клипов перед xfade
     for i in range(n):
-        filter_parts.append(f"[{i}:v]settb=AVTB,fps=30,format=yuv420p,fps=30,setpts=PTS-STARTPTS[v{i}]")
-        filter_parts.append(f"[{i}:a]asetpts=PTS-STARTPTS[a{i}]")
+        filter_parts.append(f"[{i}:v]setpts=PTS-STARTPTS,fps=30,format=yuv420p[v{i}]")
+        filter_parts.append(f"[{i}:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,asetpts=PTS-STARTPTS[a{i}]")
 
     cur_v = "v0"
     cur_a = "a0"
@@ -282,7 +282,7 @@ def _merge_scenes_with_transitions(
         next_v = f"xv{i}" if i < n - 1 else "vout"
         next_a = f"xa{i}" if i < n - 1 else "aout"
         filter_parts.append(
-            f"[{cur_v}][v{i}]xfade=transition={tr}:duration={td:.3f}:offset={offset:.3f},fps=30[{next_v}]"
+            f"[{cur_v}][v{i}]xfade=transition={tr}:duration={td:.3f}:offset={offset:.3f}[{next_v}]"
         )
         filter_parts.append(
             f"[{cur_a}][a{i}]acrossfade=d={td:.3f}:c1=tri:c2=tri[{next_a}]"
