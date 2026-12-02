@@ -182,7 +182,7 @@ def animate_image_to_clip(
     duration_sec: float = 4.0,
     width: int = 720,
     height: int = 1280,
-    fps: int = 24,
+    fps: int = 30,
 ) -> Path:
     """Turn a static scene PNG into a smooth Ken Burns zoom-in MP4 clip via FFmpeg."""
     output_mp4.parent.mkdir(parents=True, exist_ok=True)
@@ -209,7 +209,7 @@ def animate_image_to_clip(
             vf,
             "-t",
             f"{duration_sec:.2f}",
-            "-c:v",
+            "-r", "30", "-c:v",
             "libx264",
             "-preset",
             "veryfast",
