@@ -1,8 +1,7 @@
-"""Showrunner Orchestrator coordinating pipeline stages, checkpoints, DB sync, and 1-on-1 / group chat."""
+"""Showrunner Orchestrator coordinating pipeline stages, checkpoints, customize, slash-commands, and chat."""
 
 from __future__ import annotations
 
-import json
 import uuid
 from datetime import datetime, timezone
 from typing import Any
@@ -11,10 +10,14 @@ from app import db
 from app.services.agents.llm_client import LLMClient, OllamaJSONClient
 from app.services.agents.schemas import (
     AGENT_MAP,
+    AGENT_TEAM_CATALOG,
+    SLASH_COMMANDS,
     AgentChatReply,
     AgentChatRequest,
     AgentChatResponse,
+    AgentCustomizeRequest,
     AgentLogEntry,
+    AgentProfile,
     AgentRunRequest,
     AgentRunState,
     AgentStage,
@@ -48,11 +51,12 @@ def _utc_now() -> str:
 
 
 class ShowrunnerOrchestrator:
-    """Coordinates multi-agent episode generation, checkpoints, and direct/group chat."""
+    """Coordinates multi-agent episode generation, checkpoints, persona customization, and chat."""
 
     def __init__(self, llm: LLMClient | None = None) -> None:
         self.llm: LLMClient = llm or OllamaJSONClient()
         self._runs: dict[str, AgentRunState] = {}
+        self._custom_profiles: dict[str, AgentProfile] = {}
         self._story_architect = StoryArchitectAgent()
         self._storyboard_lead = StoryboardLeadAgent()
         self._art_stylist = ArtStylistAgent()
@@ -61,6 +65,32 @@ class ShowrunnerOrchestrator:
         self._caption_stylist = CaptionStylistAgent()
         self._sound_designer = SoundDesignerAgent()
         self._distribution_pack = DistributionPackAgent()
+
+    # ---------- Roster & Customization ----------
+
+    def get_profile(self, agent_id: str) -> AgentProfile | None:
+        if agent_id in self._custom_profiles:
+            return self._custom_profiles[agent_id]
+        return AGENT_MAP.get(agent_id)
+
+    def list_profiles(self) -> list[AgentProfile]:
+        return [self.get_profile(a.id) or a for a in AGENT_TEAM_CATALOG]
+
+    def customize_profile(self, agent_id: str, req: AgentCustomizeRequest) -> AgentProfile:
+        base = self.get_profile(agent_id)
+        if not base:
+            raise KeyError(f"Unknown agent id: {agent_id}")
+        updated = base.model_copy(
+            update={k: v for k, v in req.model_dump(exclude_none=True).items()}
+        )
+        self._custom_profiles[agent_id] = updated
+        return updated
+
+    def reset_profile(self, agent_id: str) -> AgentProfile:
+        if agent_id not in AGENT_MAP:
+            raise KeyError(f"Unknown agent id: {agent_id}")
+        self._custom_profiles.pop(agent_id, None)
+        return AGENT_MAP[agent_id]
 
     def _log(self, state: AgentRunState, agent_id: str, agent_name: str, stage: str, message: str) -> None:
         state.logs.append(
@@ -82,7 +112,7 @@ class ShowrunnerOrchestrator:
             return [r for r in runs if r.project_id == project_id]
         return runs
 
-    # ---------- 1-on-1 & Group Chat ----------
+    # ---------- 1-on-1 & Group Chat + Slash Commands ----------
 
     def _build_project_context(self, project_id: str | None) -> str:
         parts: list[str] = []
@@ -99,10 +129,21 @@ class ShowrunnerOrchestrator:
             parts.append(f"Character Library: {names}.")
         return " ".join(parts)
 
+    def _expand_slash_command(self, message: str) -> tuple[str | None, str]:
+        stripped = message.strip()
+        for cmd, instruction in SLASH_COMMANDS.items():
+            if stripped == cmd or stripped.startswith(f"{cmd} "):
+                rest = stripped[len(cmd) :].strip()
+                expanded = f"[Workflow Command {cmd}] {instruction}"
+                if rest:
+                    expanded += f"\nUser details: {rest}"
+                return cmd, expanded
+        return None, stripped
+
     def chat_with_agents(self, req: AgentChatRequest) -> AgentChatResponse:
         profiles = []
         for aid in req.agent_ids:
-            profile = AGENT_MAP.get(aid)
+            profile = self.get_profile(aid)
             if not profile:
                 raise KeyError(f"Unknown agent id: {aid}")
             profiles.append(profile)
@@ -110,12 +151,13 @@ class ShowrunnerOrchestrator:
         mode = "group" if len(profiles) > 1 else "direct"
         context_note = self._build_project_context(req.project_id)
         team_names = ", ".join(p.name for p in profiles)
+        cmd_used, final_user_message = self._expand_slash_command(req.message)
 
         base_messages: list[dict[str, str]] = []
         for item in req.history[-10:]:
             prefix = f"[{item.agent_name}]: " if item.role == "assistant" and item.agent_name else ""
             base_messages.append({"role": item.role, "content": f"{prefix}{item.content}"})
-        base_messages.append({"role": "user", "content": req.message})
+        base_messages.append({"role": "user", "content": final_user_message})
 
         replies: list[AgentChatReply] = []
         running_thread = list(base_messages)
@@ -148,7 +190,7 @@ class ShowrunnerOrchestrator:
             replies.append(reply)
             running_thread.append({"role": "assistant", "content": f"[{profile.name}]: {content}"})
 
-        return AgentChatResponse(mode=mode, replies=replies)
+        return AgentChatResponse(mode=mode, command_used=cmd_used, replies=replies)
 
     # ---------- Structured Multi-Agent Pipeline ----------
 
@@ -442,6 +484,5 @@ class ShowrunnerOrchestrator:
             db.update_project(state.project_id, project_updates)
 
 
-# Keep alias PMOOrchestrator for backward compatibility
 PMOOrchestrator = ShowrunnerOrchestrator
 default_orchestrator = ShowrunnerOrchestrator()

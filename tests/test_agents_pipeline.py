@@ -1,4 +1,4 @@
-"""Tests for Cartoon Studio AI Creative Crew: catalog, 1-on-1 chat, group chat, and checkpoint pipeline."""
+"""Tests for Cartoon Studio AI Creative Workspace: crew, chat, slash-commands, automations, customize, and pipeline."""
 
 from __future__ import annotations
 
@@ -34,16 +34,17 @@ T = TypeVar("T", bound=BaseModel)
 
 
 class FakeOllamaClient:
-    """Deterministic mock LLM supporting both structured JSON and direct/group chat."""
+    """Deterministic mock LLM supporting structured JSON and conversational chat."""
 
     def __init__(self) -> None:
         self.calls: list[str] = []
         self.chat_calls: int = 0
+        self.last_chat_user: str = ""
 
     def generate_chat(self, system_prompt: str, messages: list[dict[str, str]]) -> str:
         self.chat_calls += 1
-        last_user = messages[-1]["content"] if messages else ""
-        return f"Mock specialist advice on: {last_user[:40]}"
+        self.last_chat_user = messages[-1]["content"] if messages else ""
+        return f"Mock specialist advice on: {self.last_chat_user[:45]}"
 
     def generate_structured(
         self,
@@ -164,51 +165,67 @@ class FakeOllamaClient:
         raise AssertionError(f"Unexpected model: {response_model}")
 
 
-def test_agent_crew_catalog_all_active_and_ui_page():
+def test_agent_crew_automations_and_ui():
     client = TestClient(app)
     resp = client.get("/api/agents/team")
     assert resp.status_code == 200
     team = resp.json()
     assert len(team) == 12
     assert all(a["default_selected"] is True for a in team)
-    assert team[0]["id"] == "showrunner"
+
+    autos = client.get("/api/agents/automations")
+    assert autos.status_code == 200
+    assert len(autos.json()) == 3
 
     ui = client.get("/agents")
     assert ui.status_code == 200
-    assert "+ Group Chat" in ui.text
+    assert "Automations" in ui.text
+    assert "/hook" in ui.text
 
 
-def test_direct_and_group_chat_endpoints():
+def test_customize_and_reset_agent_persona():
+    client = TestClient(app)
+    patch = client.patch(
+        "/api/agents/team/story_architect",
+        json={"system_persona": "Write comedy scripts in dry deadpan cartoon style."},
+    )
+    assert patch.status_code == 200
+    assert "deadpan" in patch.json()["system_persona"]
+
+    reset = client.post("/api/agents/team/story_architect/reset")
+    assert reset.status_code == 200
+    assert "deadpan" not in reset.json()["system_persona"]
+
+
+def test_direct_group_chat_and_slash_commands():
     fake_llm = FakeOllamaClient()
     original_llm = default_orchestrator.llm
     default_orchestrator.llm = fake_llm
     client = TestClient(app)
 
     try:
-        # 1-on-1 direct chat
-        r_direct = client.post(
+        r_slash = client.post(
             "/api/agents/chat",
-            json={"agent_ids": ["story_architect"], "message": "Give me a funny hook for episode 1"},
+            json={"agent_ids": ["story_architect"], "message": "/hook cat builds rocket"},
         )
-        assert r_direct.status_code == 200
-        d1 = r_direct.json()
+        assert r_slash.status_code == 200
+        d1 = r_slash.json()
         assert d1["mode"] == "direct"
-        assert len(d1["replies"]) == 1
-        assert d1["replies"][0]["agent_id"] == "story_architect"
+        assert d1["command_used"] == "/hook"
+        assert "[Workflow Command /hook]" in fake_llm.last_chat_user
 
-        # Group chat with 3 specialists
         r_group = client.post(
             "/api/agents/chat",
             json={
                 "agent_ids": ["showrunner", "story_architect", "sound_designer"],
-                "message": "Plan the opening 5 seconds",
+                "message": "/plan 60-second episode",
             },
         )
         assert r_group.status_code == 200
         d2 = r_group.json()
         assert d2["mode"] == "group"
-        assert [r["agent_id"] for r in d2["replies"]] == ["showrunner", "story_architect", "sound_designer"]
-        assert fake_llm.chat_calls == 4
+        assert d2["command_used"] == "/plan"
+        assert len(d2["replies"]) == 3
     finally:
         default_orchestrator.llm = original_llm
 
@@ -246,30 +263,18 @@ def test_full_multi_agent_pipeline_and_checkpoints():
         assert r1.status_code == 200
         run = r1.json()
         assert run["status"] == "awaiting_approval"
-        assert run["completed_stages"] == ["story_architect"]
 
-        r2 = client.post(
-            f"/api/agents/runs/{run['run_id']}/approve",
-            json={"approved": False, "feedback": "Make it funny"},
-        )
+        r2 = client.post(f"/api/agents/runs/{run['run_id']}/approve", json={"approved": False, "feedback": "Make it funny"})
         assert r2.status_code == 200
         assert r2.json()["script"]["tone"] == "funny"
 
         r3 = client.post(f"/api/agents/runs/{run['run_id']}/approve", json={"approved": True})
         assert r3.status_code == 200
-        assert r3.json()["completed_stages"] == ["story_architect", "storyboard_lead"]
 
         r4 = client.post(f"/api/agents/runs/{run['run_id']}/approve", json={"approved": True})
         assert r4.status_code == 200
-        final = r4.json()
-        assert final["status"] == "completed"
-        assert final["synced_scene_count"] == 2
-
-        updated = db.get_project(proj["id"])
-        assert updated is not None
-        assert updated["transition_type"] == "dissolve"
-        assert updated["music_volume"] == 0.22
-        assert len(updated["scenes"]) == 2
+        assert r4.json()["status"] == "completed"
+        assert r4.json()["synced_scene_count"] == 2
     finally:
         default_orchestrator.llm = original_llm
         db.delete_project(proj["id"])

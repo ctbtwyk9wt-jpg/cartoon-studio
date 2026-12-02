@@ -1,4 +1,4 @@
-"""Pydantic v2 schemas & original Cartoon Studio AI crew catalog (pipeline + 1-on-1 / group chat)."""
+"""Pydantic v2 schemas & original Cartoon Studio AI crew catalog (pipeline, chat, automations, customize)."""
 
 from __future__ import annotations
 
@@ -246,6 +246,72 @@ AGENT_TEAM_CATALOG: list[AgentProfile] = [
 AGENT_MAP: dict[str, AgentProfile] = {a.id: a for a in AGENT_TEAM_CATALOG}
 
 
+class AutomationPreset(BaseModel):
+    id: str
+    title: str
+    subtitle: str
+    num_scenes: int
+    pause_at_checkpoints: bool
+    selected_agents: list[str]
+
+
+AUTOMATION_PRESETS: list[AutomationPreset] = [
+    AutomationPreset(
+        id="shorts_express",
+        title="Shorts Express (1-Click)",
+        subtitle="Fast 4-scene vertical episode with Story, Visuals, FFmpeg timeline, Captions, BGM, and Shorts metadata.",
+        num_scenes=4,
+        pause_at_checkpoints=False,
+        selected_agents=[
+            "story_architect",
+            "storyboard_lead",
+            "art_stylist",
+            "motion_engineer",
+            "timeline_assembler",
+            "caption_stylist",
+            "sound_designer",
+            "shorts_packager",
+        ],
+    ),
+    AutomationPreset(
+        id="director_cut_review",
+        title="Director's Cut with Checkpoints",
+        subtitle="6-scene episode pausing after Script and Storyboard so you can approve or request revisions.",
+        num_scenes=6,
+        pause_at_checkpoints=True,
+        selected_agents=[
+            "story_architect",
+            "storyboard_lead",
+            "art_stylist",
+            "motion_engineer",
+            "timeline_assembler",
+        ],
+    ),
+    AutomationPreset(
+        id="multi_platform_launch",
+        title="Multi-Platform Viral Pack",
+        subtitle="Full crew run packaging hooks and captions simultaneously for Shorts, Reels, Vertical Feed, and Strategy.",
+        num_scenes=5,
+        pause_at_checkpoints=False,
+        selected_agents=[a.id for a in AGENT_TEAM_CATALOG if a.id != "showrunner"],
+    ),
+]
+
+
+SLASH_COMMANDS: dict[str, str] = {
+    "/plan": "First propose a concise, numbered episode plan (beats, pacing, visual tone) before writing detailed prompts.",
+    "/hook": "Generate 5 scroll-stopping opening hooks for the first 3 seconds of the episode, ranked by retention impact.",
+    "/fix-prompts": "Audit our character visual specs and rewrite scene prompts so outfits, colors, and proportions stay 100% consistent.",
+    "/edit-preset": "Recommend concrete FFmpeg assembly settings: xfade transition, transition_duration, color_preset, music_ducking, and trim cues.",
+}
+
+
+class AgentCustomizeRequest(BaseModel):
+    name: str | None = Field(default=None, min_length=2, max_length=60)
+    system_persona: str | None = Field(default=None, min_length=10, max_length=2000)
+    description: str | None = Field(default=None, min_length=5, max_length=300)
+
+
 # ---------- Structured Pipeline Outputs ----------
 
 
@@ -431,4 +497,5 @@ class AgentChatReply(BaseModel):
 
 class AgentChatResponse(BaseModel):
     mode: Literal["direct", "group"]
+    command_used: str | None = None
     replies: list[AgentChatReply]
