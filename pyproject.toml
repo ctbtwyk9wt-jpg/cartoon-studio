@@ -20,7 +20,7 @@ ignore = ["E501", "B008"]
 known-first-party = ["app"]
 
 [tool.vercel]
-entrypoint = "index:app"
+entrypoint = "app.main:app"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
