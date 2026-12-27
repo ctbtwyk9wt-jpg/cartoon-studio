@@ -10,6 +10,8 @@ a = Analysis(
     datas=[
         ("app/static/index.html", "app/static"),
         ("app/static/agents.html", "app/static"),
+        ("app/static/studio.css", "app/static"),
+        ("app/static/studio.js", "app/static"),
     ],
     hiddenimports=[
         "uvicorn.logging",

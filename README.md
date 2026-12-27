@@ -6,7 +6,7 @@
 ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16-336791)
 ![License](https://img.shields.io/badge/license-MIT-green)
 
-Local-first cartoon production workbench. Creators keep a persistent character library, generate structured shot lists with a local or cloud LLM, then assemble uploaded clips into MP4 episodes with FFmpeg.
+Local-first cartoon production workbench. Creators keep a persistent character library, generate structured shot lists with a local or cloud LLM, then assemble uploaded clips into MP4 episodes with FFmpeg. The browser UI is a Flow-inspired filmmaking studio with SceneBuilder, Storyboard, and Cast & Assets views.
 
 The API is a FastAPI service. Persistence is SQLAlchemy 2.0 with Alembic migrations against PostgreSQL 16 in Docker, or SQLite for local and Windows `.exe` use. Script and agent workflows call Ollama or an OpenAI-compatible cloud API. Subtitles use faster-whisper when it is installed, with a dialogue-timing fallback. Final assembly is an FFmpeg `filter_complex` pipeline.
 
@@ -14,7 +14,7 @@ The API is a FastAPI service. Persistence is SQLAlchemy 2.0 with Alembic migrati
 
 ```mermaid
 flowchart LR
-    UI["Studio UI /agents"] --> API["FastAPI"]
+    UI["Flow-style Studio /agents"] --> API["FastAPI"]
     API --> DB[("PostgreSQL 16 or SQLite")]
     Alembic["Alembic"] --> DB
     API --> LLM["Ollama or Cloud LLM"]
@@ -25,7 +25,7 @@ flowchart LR
 
 Request flow:
 
-1. The browser talks to FastAPI (`/` studio editor, `/agents` multi-agent workspace).
+1. The browser talks to FastAPI (`/` Flow-style SceneBuilder studio, `/agents` multi-agent workspace).
 2. Character, project, and scene state is stored through SQLAlchemy. Docker starts by running `alembic upgrade head`.
 3. `/api/projects/{id}/generate-script` and the agent pipeline call Ollama (`OLLAMA_BASE_URL`) or a cloud OpenAI-compatible API when `CLOUD_LLM_API_KEY` is set.
 4. `/api/projects/{id}/render` normalizes uploaded clips with FFmpeg, optionally transcribes audio with faster-whisper, burns ASS subtitles, mixes music/SFX, and writes `final_episode.mp4`.
@@ -52,7 +52,7 @@ docker compose up -d --build
 
 Then open:
 
-- Studio UI: http://localhost:8000
+- Flow-style Studio UI: http://localhost:8000
 - Multi-agent workspace: http://localhost:8000/agents
 - OpenAPI docs: http://localhost:8000/docs
 - Liveness: http://localhost:8000/health
@@ -78,7 +78,7 @@ FFmpeg must be on `PATH` (or `FFMPEG_BIN`) to render. Ollama is required for loc
 .\build_windows.bat
 ```
 
-The PyInstaller spec bundles `index.html` and `agents.html`. Place `ffmpeg.exe` and `ffprobe.exe` in `bin/` next to the executable if FFmpeg is not installed system-wide.
+The PyInstaller spec bundles `index.html`, `studio.css`, `studio.js`, and `agents.html`. Place `ffmpeg.exe` and `ffprobe.exe` in `bin/` next to the executable if FFmpeg is not installed system-wide.
 
 ## API overview
 
@@ -88,7 +88,9 @@ The PyInstaller spec bundles `index.html` and `agents.html`. Place `ffmpeg.exe` 
 | `GET` | `/ready` | Readiness (database ping) |
 | `GET` | `/api/health` | FFmpeg / LLM / Whisper / DB status for the UI |
 | `GET/POST` | `/api/characters` | Character library |
+| `PATCH` | `/api/characters/{id}` | Edit a character |
 | `DELETE` | `/api/characters/{id}` | Delete a character |
+| `GET` | `/api/scenes/{id}/media/{kind}` | Preview uploaded scene video, audio, or SFX |
 | `GET/POST` | `/api/projects` | List or create projects |
 | `GET/PATCH/DELETE` | `/api/projects/{id}` | Read, update, or delete a project |
 | `POST` | `/api/projects/{id}/generate-script` | LLM shot list for a project |

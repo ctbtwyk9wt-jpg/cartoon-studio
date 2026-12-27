@@ -214,3 +214,6 @@ def test_index_page_is_served(client):
     response = client.get("/")
     assert response.status_code == 200
     assert "Cartoon Studio" in response.text
+    assert "SceneBuilder" in response.text
+    assert "Storyboard" in response.text
+    assert "Cast &amp; Assets" in response.text

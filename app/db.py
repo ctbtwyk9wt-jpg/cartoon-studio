@@ -273,6 +273,23 @@ def delete_character(char_id: str, db_path: Path = DB_PATH) -> bool:
         return (res.rowcount or 0) > 0
 
 
+def update_character(char_id: str, fields: dict[str, Any], db_path: Path = DB_PATH) -> dict[str, Any] | None:
+    allowed = {"name", "visual_prompt", "style_tag", "voice_note"}
+    updates = {
+        key: (value.strip() if isinstance(value, str) else value)
+        for key, value in fields.items()
+        if key in allowed and value is not None
+    }
+    with get_session(db_path) as session:
+        char = session.get(Character, char_id)
+        if not char:
+            return None
+        for key, value in updates.items():
+            setattr(char, key, value)
+        session.flush()
+        return char.to_dict()
+
+
 # ---------- Projects ----------
 
 
