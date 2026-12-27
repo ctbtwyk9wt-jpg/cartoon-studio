@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 from logging.config import fileConfig
+from pathlib import Path
 
-from alembic import context
 from sqlalchemy import engine_from_config, pool
 
+from alembic import context
 from app.db import Base, resolve_database_url
 
 config = context.config
@@ -14,7 +15,13 @@ config = context.config
 if config.config_file_name is not None:
     fileConfig(config.config_file_name)
 
-config.set_main_option("sqlalchemy.url", resolve_database_url())
+database_url = resolve_database_url()
+if database_url.startswith("sqlite:///"):
+    sqlite_path = database_url.removeprefix("sqlite:///")
+    if sqlite_path and sqlite_path != ":memory:":
+        Path(sqlite_path).parent.mkdir(parents=True, exist_ok=True)
+
+config.set_main_option("sqlalchemy.url", database_url)
 target_metadata = Base.metadata
 
 

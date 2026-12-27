@@ -1,39 +1,52 @@
 # syntax=docker/dockerfile:1
-FROM python:3.11-slim
+
+FROM python:3.11-slim AS builder
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PIP_NO_CACHE_DIR=1 \
-    OPEN_BROWSER=false
+    PIP_DISABLE_PIP_VERSION_CHECK=1
 
-# Системные зависимости: FFmpeg, шрифты с кириллицей для субтитров, libpq5, curl для healthcheck
+WORKDIR /build
+COPY requirements.txt .
+RUN pip install --upgrade pip && pip install --prefix=/install -r requirements.txt
+
+
+FROM python:3.11-slim AS runtime
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1 \
+    OPEN_BROWSER=false \
+    APP_ENV=production \
+    LOG_JSON=true
+
+# Runtime OS packages only: FFmpeg, Cyrillic-capable fonts, libpq, curl for HEALTHCHECK.
 RUN apt-get update && apt-get install -y --no-install-recommends \
     ffmpeg \
     fonts-dejavu-core \
     libpq5 \
     curl \
-    && rm -rf /var/lib/apt/lists/*
-
-# Непривилегированный пользователь с фиксированным UID 1000 (совпадает с обычным Linux-хостом)
-RUN useradd --uid 1000 --create-home --shell /bin/bash appuser
+    && rm -rf /var/lib/apt/lists/* \
+    && useradd --uid 1000 --create-home --shell /bin/bash appuser
 
 WORKDIR /app
 
-# Сначала ставим зависимости для кэширования слоёв Docker
-COPY requirements.txt .
-RUN pip install --upgrade pip && pip install -r requirements.txt
+COPY --from=builder /install /usr/local
+COPY --chown=appuser:appuser app ./app
+COPY --chown=appuser:appuser alembic ./alembic
+COPY --chown=appuser:appuser alembic.ini ./alembic.ini
+COPY --chown=appuser:appuser docker/entrypoint.sh /entrypoint.sh
 
-# Копируем код сразу с нужным владельцем, чтобы не дублировать файлы в лишнем слое
-COPY --chown=appuser:appuser . .
-
-# Каталоги cartoon-studio и кэш моделей faster-whisper
-RUN mkdir -p /app/projects /app/studio_data /home/appuser/.cache/huggingface \
+RUN chmod 755 /entrypoint.sh \
+    && mkdir -p /app/projects /app/studio_data /home/appuser/.cache/huggingface \
     && chown -R appuser:appuser /app/projects /app/studio_data /home/appuser/.cache
 
 USER appuser
 
 EXPOSE 8000
 
-# Точка входа cartoon-studio: app/main.py -> app.main:app
-# Если настроен Alembic, сначала применяются миграции, затем стартует Uvicorn
-CMD ["sh", "-c", "if [ -f alembic.ini ]; then alembic upgrade head; fi && exec uvicorn app.main:app --host 0.0.0.0 --port 8000"]
+HEALTHCHECK --interval=15s --timeout=5s --start-period=20s --retries=3 \
+    CMD curl -fsS http://127.0.0.1:8000/health || exit 1
+
+ENTRYPOINT ["/entrypoint.sh"]

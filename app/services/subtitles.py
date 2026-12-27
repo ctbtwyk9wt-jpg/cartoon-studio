@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import importlib.util
+import threading
 from pathlib import Path
 from typing import Any
+
+from app.config import get_settings
 
 
 def is_whisper_available() -> bool:
@@ -69,26 +72,46 @@ def _chunk_words(words: list[dict[str, Any]], max_words: int = 4) -> list[tuple[
     return chunks
 
 
+_WHISPER_LOCK = threading.Lock()
+_WHISPER_MODEL: Any = None
+_WHISPER_MODEL_KEY: tuple[str, str, str] | None = None
+
+
+def _get_whisper_model(model_size: str) -> Any:
+    """Reuse a process-wide Whisper model instead of reloading weights per render."""
+    global _WHISPER_MODEL, _WHISPER_MODEL_KEY
+    from faster_whisper import WhisperModel  # type: ignore[import-not-found]
+
+    settings = get_settings()
+    key = (model_size, settings.whisper_device, settings.whisper_compute_type)
+    with _WHISPER_LOCK:
+        if _WHISPER_MODEL is None or _WHISPER_MODEL_KEY != key:
+            _WHISPER_MODEL = WhisperModel(
+                model_size,
+                device=settings.whisper_device,
+                compute_type=settings.whisper_compute_type,
+            )
+            _WHISPER_MODEL_KEY = key
+        return _WHISPER_MODEL
+
+
 def generate_ass_from_whisper(
     audio_video_path: Path,
     out_ass_path: Path,
     width: int,
     height: int,
-    model_size: str = "small",
+    model_size: str | None = None,
 ) -> Path:
-    """Транскрибирует итоговую аудиодорожку через faster-whisper и сохраняет ASS."""
-    from faster_whisper import WhisperModel  # type: ignore[import-not-found]
-
-    model = WhisperModel(model_size, device="auto", compute_type="int8")
+    """Transcribe the mixed soundtrack with faster-whisper and write ASS subtitles."""
+    settings = get_settings()
+    model = _get_whisper_model(model_size or settings.whisper_model)
     segments, _ = model.transcribe(str(audio_video_path), word_timestamps=True)
 
     events: list[str] = []
     for seg in segments:
         if getattr(seg, "words", None):
             word_dicts = [
-                {"word": w.word, "start": w.start, "end": w.end}
-                for w in seg.words
-                if w.word and w.word.strip()
+                {"word": w.word, "start": w.start, "end": w.end} for w in seg.words if w.word and w.word.strip()
             ]
             for start, end, phrase in _chunk_words(word_dicts, max_words=4):
                 events.append(

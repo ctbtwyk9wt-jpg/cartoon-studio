@@ -10,7 +10,7 @@ from typing import Any
 
 import httpx
 
-from app.config import OLLAMA_MODEL, OLLAMA_URL
+from app.config import OLLAMA_MODEL, OLLAMA_URL, get_settings
 from app.services.agents.llm_client import _extract_json_block
 
 
@@ -128,7 +128,8 @@ def generate_script(
             ],
         }
         try:
-            with httpx.Client(timeout=90.0) as client:
+            timeout = get_settings().cloud_llm_timeout
+            with httpx.Client(timeout=timeout) as client:
                 resp = client.post(
                     f"{cloud_base_url}/chat/completions",
                     headers={"Authorization": f"Bearer {cloud_api_key}", "Content-Type": "application/json"},
@@ -161,7 +162,8 @@ def generate_script(
             method="POST",
         )
         try:
-            with urllib.request.urlopen(req, timeout=180) as resp:
+            timeout = get_settings().ollama_timeout
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
                 raw = json.loads(resp.read().decode("utf-8"))
         except urllib.error.URLError as exc:
             raise RuntimeError(

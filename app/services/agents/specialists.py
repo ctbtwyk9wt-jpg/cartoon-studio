@@ -45,11 +45,7 @@ class StoryArchitectAgent:
             "You are the Story Architect for an animated studio. "
             "Write a tight, engaging episode script broken into numbered beats with clear dialogue."
         )
-        user_prompt = (
-            f"Episode goal: {goal}\n"
-            f"Target scene count: {num_scenes}\n"
-            f"Available characters: {char_summary}\n"
-        )
+        user_prompt = f"Episode goal: {goal}\nTarget scene count: {num_scenes}\nAvailable characters: {char_summary}\n"
         if feedback:
             user_prompt += f"Revision feedback from producer: {feedback}\n"
         return llm.generate_structured(system_prompt, user_prompt, ScriptOutput)
@@ -70,10 +66,7 @@ class StoryboardLeadAgent:
             "You are the Storyboard Lead. Convert script beats into an executable storyboard "
             "with global visual style, camera framing, setting, lighting, and shot duration."
         )
-        user_prompt = (
-            f"Style direction: {style_note}\n"
-            f"Script JSON:\n{script.model_dump_json(indent=2)}\n"
-        )
+        user_prompt = f"Style direction: {style_note}\nScript JSON:\n{script.model_dump_json(indent=2)}\n"
         if feedback:
             user_prompt += f"Director revision feedback: {feedback}\n"
         return llm.generate_structured(system_prompt, user_prompt, DirectorOutput)
@@ -106,8 +99,7 @@ class ArtStylistAgent:
             "for every shot in the storyboard while keeping character appearance locked across scenes."
         )
         user_prompt = (
-            f"Character visual specs: {char_visuals}\n"
-            f"Storyboard JSON:\n{storyboard.model_dump_json(indent=2)}\n"
+            f"Character visual specs: {char_visuals}\nStoryboard JSON:\n{storyboard.model_dump_json(indent=2)}\n"
         )
         if feedback:
             user_prompt += f"Art stylist revision feedback: {feedback}\n"

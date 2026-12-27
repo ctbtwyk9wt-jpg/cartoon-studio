@@ -2,13 +2,11 @@
 
 on:
   push:
-    branches: [main]
   pull_request:
-    branches: [main]
 
 jobs:
   lint-and-test:
-    name: Lint (ruff), Alembic & Test (PostgreSQL 16)
+    name: Lint (ruff) and test (pytest)
     runs-on: ubuntu-latest
 
     services:
@@ -28,38 +26,42 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v6
+        uses: actions/checkout@v4
 
       - name: Set up Python 3.11
-        uses: actions/setup-python@v6
+        uses: actions/setup-python@v5
         with:
           python-version: "3.11"
           cache: "pip"
-
-      - name: Install FFmpeg and Cyrillic fonts
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends ffmpeg fonts-dejavu-core
+          cache-dependency-path: |
+            requirements.txt
+            requirements-dev.txt
 
       - name: Install Python dependencies
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements.txt
-          pip install pytest ruff
+          pip install -r requirements-dev.txt
 
       - name: Run ruff linter
         run: ruff check .
 
+      - name: Run ruff formatter check
+        run: ruff format --check .
+
       - name: Run Alembic migrations against PostgreSQL 16
         env:
           DATABASE_URL: postgresql+psycopg://cartoon:ci_test_password@localhost:5432/cartoon_studio_test
+          APP_ENV: test
         run: alembic upgrade head
 
       - name: Run pytest suite against PostgreSQL 16
         env:
           OPEN_BROWSER: "false"
+          APP_ENV: test
+          LLM_PROVIDER: ollama
           DATABASE_URL: postgresql+psycopg://cartoon:ci_test_password@localhost:5432/cartoon_studio_test
-        run: pytest -v
+        run: pytest
 
   docker-build:
     name: Verify Docker build
@@ -67,7 +69,7 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v6
+        uses: actions/checkout@v4
 
       - name: Build Docker image
         run: docker build -t cartoon-studio:ci .

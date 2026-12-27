@@ -11,6 +11,7 @@ if not exist ".venv\Scripts\python.exe" (
 echo [2/4] Устанавливаю зависимости (FastAPI, Uvicorn, faster-whisper, PyInstaller)...
 .venv\Scripts\python.exe -m pip install --upgrade pip >nul
 .venv\Scripts\python.exe -m pip install -r requirements.txt
+.venv\Scripts\python.exe -m pip install -r requirements-dev.txt
 
 echo [3/4] Собираю CartoonStudio.exe...
 .venv\Scripts\pyinstaller.exe --clean -y cartoon_studio.spec
