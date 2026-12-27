@@ -182,32 +182,51 @@ def _media_type_for(path: Path) -> str:
     return _MEDIA_TYPES.get(path.suffix.lower(), "application/octet-stream")
 
 
+def _static_file(name: str) -> Path | None:
+    candidates = [
+        STATIC_DIR / name,
+        Path(__file__).resolve().parent / "static" / name,
+        Path.cwd() / "app" / "static" / name,
+    ]
+    for candidate in candidates:
+        if candidate.is_file():
+            return candidate
+    return None
+
+
 @router.get("/", response_class=HTMLResponse)
 def index() -> HTMLResponse:
-    html_file = STATIC_DIR / "index.html"
+    html_file = _static_file("index.html")
+    if html_file is None:
+        return HTMLResponse(
+            '<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8" />'
+            "<title>Cartoon Studio</title></head><body>"
+            "<h1>Cartoon Studio</h1><p>The studio is starting. Refresh in a moment.</p>"
+            "</body></html>"
+        )
     return HTMLResponse(html_file.read_text(encoding="utf-8"))
 
 
 @router.get("/studio.css", include_in_schema=False)
 def studio_css() -> FileResponse:
-    css_file = STATIC_DIR / "studio.css"
-    if not css_file.is_file():
+    css_file = _static_file("studio.css")
+    if css_file is None:
         raise HTTPException(status_code=404, detail="studio.css not found")
     return FileResponse(css_file, media_type="text/css")
 
 
 @router.get("/studio.js", include_in_schema=False)
 def studio_js() -> FileResponse:
-    js_file = STATIC_DIR / "studio.js"
-    if not js_file.is_file():
+    js_file = _static_file("studio.js")
+    if js_file is None:
         raise HTTPException(status_code=404, detail="studio.js not found")
     return FileResponse(js_file, media_type="text/javascript")
 
 
 @router.get("/og.jpg", include_in_schema=False)
 def studio_og_image() -> FileResponse:
-    image_file = STATIC_DIR / "og.jpg"
-    if not image_file.is_file():
+    image_file = _static_file("og.jpg")
+    if image_file is None:
         raise HTTPException(status_code=404, detail="og.jpg not found")
     return FileResponse(image_file, media_type="image/jpeg")
 
