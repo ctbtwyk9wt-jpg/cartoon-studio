@@ -124,5 +124,3 @@ def pwa_manifest() -> JSONResponse:
 def get_active_llm_provider() -> dict[str, str]:
     """Return active LLM backend mode (cloud vs local) and model name without exposing secrets."""
     return get_llm_status(default_orchestrator.llm)
-
-

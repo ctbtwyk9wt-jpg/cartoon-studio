@@ -1,14 +1,18 @@
-"""Конфигурация путей, проверка FFmpeg и настройки Ollama."""
+"""Validated runtime configuration for Cartoon Studio."""
 
 from __future__ import annotations
 
 import os
 import shutil
 import sys
+from functools import lru_cache
 from pathlib import Path
+from typing import Literal
+
+from pydantic import Field, field_validator, model_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
 
 if getattr(sys, "frozen", False):
-    # Режим собранного PyInstaller .exe
     BUNDLE_DIR = Path(getattr(sys, "_MEIPASS", Path(sys.executable).parent))
     APP_ROOT = Path(sys.executable).resolve().parent
 else:
@@ -16,13 +20,7 @@ else:
     APP_ROOT = BUNDLE_DIR
 
 STATIC_DIR = BUNDLE_DIR / "app" / "static"
-DATA_DIR = APP_ROOT / "studio_data"
-PROJECTS_DIR = DATA_DIR / "projects"
-DB_PATH = DATA_DIR / "studio.db"
 BIN_DIR = APP_ROOT / "bin"
-
-OLLAMA_URL = os.environ.get("OLLAMA_URL", "http://127.0.0.1:11434")
-OLLAMA_MODEL = os.environ.get("OLLAMA_MODEL", "qwen2.5:7b")
 
 PRESETS: dict[str, tuple[int, int]] = {
     "shorts": (1080, 1920),
@@ -30,35 +28,166 @@ PRESETS: dict[str, tuple[int, int]] = {
     "square": (1080, 1080),
 }
 
-DATA_DIR.mkdir(parents=True, exist_ok=True)
-PROJECTS_DIR.mkdir(parents=True, exist_ok=True)
+LogLevel = Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"]
+LLMProvider = Literal["auto", "cloud", "ollama"]
+AppEnv = Literal["development", "test", "production"]
+
+
+class Settings(BaseSettings):
+    """Environment-backed settings. Invalid values fail fast at process start."""
+
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+        case_sensitive=False,
+    )
+
+    app_env: AppEnv = "development"
+    app_host: str = "0.0.0.0"
+    app_port: int = Field(default=8000, ge=1, le=65535)
+    log_level: LogLevel = "INFO"
+    log_json: bool = True
+    open_browser: bool = False
+
+    database_url: str = ""
+    studio_data_dir: Path | None = None
+    projects_dir: Path | None = None
+
+    ollama_base_url: str = "http://127.0.0.1:11434"
+    ollama_url: str | None = None
+    ollama_model: str = "qwen2.5:7b"
+    ollama_timeout: float = Field(default=120.0, gt=0)
+
+    llm_provider: LLMProvider = "auto"
+    cloud_llm_base_url: str = "https://api.groq.com/openai/v1"
+    cloud_llm_api_key: str = ""
+    cloud_llm_model: str = "openai/gpt-oss-120b"
+    cloud_llm_timeout: float = Field(default=60.0, gt=0)
+
+    whisper_model: str = "small"
+    whisper_device: str = "cpu"
+    whisper_compute_type: str = "int8"
+
+    ffmpeg_bin: str = "ffmpeg"
+    ffprobe_bin: str = "ffprobe"
+    ffmpeg_timeout_sec: int = Field(default=600, ge=5, le=7200)
+    max_upload_bytes: int = Field(default=512 * 1024 * 1024, ge=1024)
+
+    @field_validator("log_level", mode="before")
+    @classmethod
+    def _normalize_log_level(cls, value: object) -> object:
+        if isinstance(value, str):
+            return value.strip().upper()
+        return value
+
+    @field_validator("llm_provider", "app_env", mode="before")
+    @classmethod
+    def _normalize_lower(cls, value: object) -> object:
+        if isinstance(value, str):
+            return value.strip().lower()
+        return value
+
+    @field_validator("database_url")
+    @classmethod
+    def _validate_database_url(cls, value: str) -> str:
+        url = (value or "").strip()
+        if not url:
+            return ""
+        if url.startswith(("sqlite://", "postgresql://", "postgresql+psycopg://")):
+            return url
+        raise ValueError("DATABASE_URL must start with sqlite:// or postgresql")
+
+    @field_validator("ollama_base_url", "cloud_llm_base_url")
+    @classmethod
+    def _strip_url(cls, value: str) -> str:
+        return value.strip().rstrip("/")
+
+    @model_validator(mode="after")
+    def _resolve_paths_and_aliases(self) -> Settings:
+        data_dir = Path(self.studio_data_dir) if self.studio_data_dir else (APP_ROOT / "studio_data")
+        projects = Path(self.projects_dir) if self.projects_dir else (data_dir / "projects")
+        self.studio_data_dir = data_dir
+        self.projects_dir = projects
+
+        # Legacy OLLAMA_URL is still accepted when OLLAMA_BASE_URL is unset.
+        env_base = os.getenv("OLLAMA_BASE_URL", "").strip()
+        env_legacy = (self.ollama_url or os.getenv("OLLAMA_URL", "")).strip()
+        if not env_base and env_legacy:
+            self.ollama_base_url = env_legacy.rstrip("/")
+        return self
+
+    @property
+    def db_path(self) -> Path:
+        return Path(self.studio_data_dir) / "studio.db"
+
+    @property
+    def is_sqlite(self) -> bool:
+        url = self.resolved_database_url
+        return url.startswith("sqlite:")
+
+    @property
+    def resolved_database_url(self) -> str:
+        if self.database_url:
+            return self.database_url
+        target = self.db_path.resolve()
+        target.parent.mkdir(parents=True, exist_ok=True)
+        return f"sqlite:///{target.as_posix()}"
+
+
+@lru_cache(maxsize=1)
+def get_settings() -> Settings:
+    settings = Settings()
+    Path(settings.studio_data_dir).mkdir(parents=True, exist_ok=True)
+    Path(settings.projects_dir).mkdir(parents=True, exist_ok=True)
+    return settings
+
+
+def reload_settings() -> Settings:
+    """Clear cached settings. Used by tests that mutate process environment."""
+    get_settings.cache_clear()
+    return get_settings()
+
+
+_SETTINGS = get_settings()
+DATA_DIR = Path(_SETTINGS.studio_data_dir)
+PROJECTS_DIR = Path(_SETTINGS.projects_dir)
+DB_PATH = _SETTINGS.db_path
+OLLAMA_URL = _SETTINGS.ollama_base_url
+OLLAMA_MODEL = _SETTINGS.ollama_model
 
 
 def find_binary(name: str) -> str | None:
-    """Ищет ffmpeg/ffprobe сначала в локальной папке bin/, затем в системном PATH."""
-    candidates = [
-        BIN_DIR / f"{name}.exe",
-        BIN_DIR / name,
-    ]
-    for path in candidates:
-        if path.is_file():
-            return str(path)
+    """Locate ffmpeg/ffprobe from configured path, local bin/, then PATH."""
+    settings = get_settings()
+    configured = {
+        "ffmpeg": settings.ffmpeg_bin,
+        "ffprobe": settings.ffprobe_bin,
+    }.get(name, name)
+
+    configured_path = Path(configured)
+    if configured_path.is_file():
+        return str(configured_path)
+
+    which_configured = shutil.which(configured)
+    if which_configured:
+        return which_configured
+
+    for candidate in (BIN_DIR / f"{name}.exe", BIN_DIR / name):
+        if candidate.is_file():
+            return str(candidate)
     return shutil.which(name)
 
 
 def get_ffmpeg_path() -> str:
     path = find_binary("ffmpeg")
     if not path:
-        raise RuntimeError(
-            "FFmpeg не найден. Положите ffmpeg.exe в папку bin/ или установите его в PATH."
-        )
+        raise RuntimeError("FFmpeg was not found. Install FFmpeg or set FFMPEG_BIN.")
     return path
 
 
 def get_ffprobe_path() -> str:
     path = find_binary("ffprobe")
     if not path:
-        raise RuntimeError(
-            "FFprobe не найден. Положите ffprobe.exe в папку bin/ или установите его в PATH."
-        )
+        raise RuntimeError("FFprobe was not found. Install FFmpeg or set FFPROBE_BIN.")
     return path

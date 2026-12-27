@@ -2,6 +2,7 @@
 .env.*
 .git
 .gitignore
+.github
 .venv
 venv
 __pycache__
@@ -14,7 +15,10 @@ studio_data
 dist
 build
 bin
+tests
+docs
 *.exe
 *.spec
 *.db
 *.sqlite3
+requirements-dev.txt

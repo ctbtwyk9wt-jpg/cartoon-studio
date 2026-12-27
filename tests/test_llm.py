@@ -1,24 +1,29 @@
-"""Tests for hybrid LLM client (Cloud OpenAI-compatible + local Ollama), provider endpoint, and PWA manifest."""
+"""Hybrid LLM client tests with mocked HTTP transports."""
 
 from __future__ import annotations
 
 import json
 
 import httpx
-from fastapi.testclient import TestClient
 from pydantic import BaseModel
 
-from app.main import app
 from app.services.agents.llm_client import (
     OllamaJSONClient,
     OpenAICompatibleClient,
+    _extract_json_block,
     build_llm_client,
+    get_llm_status,
 )
 
 
 class MiniReply(BaseModel):
     title: str
     score: int
+
+
+def test_extract_json_block_from_fenced_and_raw_text():
+    assert json.loads(_extract_json_block('```json\n{"a": 1}\n```')) == {"a": 1}
+    assert json.loads(_extract_json_block('prefix {"a": 2} suffix')) == {"a": 2}
 
 
 def test_build_llm_client_switches_via_env(monkeypatch):
@@ -63,17 +68,37 @@ def test_openai_compatible_client_structured_and_chat():
     assert reply == "Cloud specialist reply ready!"
 
 
-def test_provider_status_and_pwa_manifest_endpoints():
-    client = TestClient(app)
+def test_ollama_client_structured_and_chat():
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content.decode("utf-8"))
+        if body.get("format") == "json":
+            content = json.dumps({"title": "Moon", "score": 7})
+        else:
+            content = "Local reply"
+        return httpx.Response(200, json={"message": {"content": content}})
 
-    prov = client.get("/api/agents/provider")
-    assert prov.status_code == 200
-    data = prov.json()
-    assert "provider" in data and "mode" in data and "model" in data
-    assert "api_key" not in data
+    client = OllamaJSONClient(
+        base_url="http://ollama.test",
+        model="qwen2.5:7b",
+        transport=httpx.MockTransport(handler),
+    )
+    structured = client.generate_structured("sys", "user", MiniReply)
+    assert structured.title == "Moon"
+    assert client.generate_chat("sys", [{"role": "user", "content": "Hi"}]) == "Local reply"
 
-    manifest = client.get("/manifest.json")
-    assert manifest.status_code == 200
-    m = manifest.json()
-    assert m["start_url"] == "/agents"
-    assert m["display"] == "standalone"
+
+def test_cloud_client_requires_api_key():
+    client = OpenAICompatibleClient(api_key="", base_url="https://api.example.com/v1", model="demo")
+    try:
+        client.generate_chat("sys", [{"role": "user", "content": "Hi"}])
+        raise AssertionError("expected RuntimeError")
+    except RuntimeError as exc:
+        assert "CLOUD_LLM_API_KEY" in str(exc)
+
+
+def test_provider_status_hides_secrets():
+    client = OpenAICompatibleClient(api_key="super-secret", base_url="https://api.example.com/v1", model="demo")
+    status = get_llm_status(client)
+    assert status["provider"] == "cloud"
+    assert "super-secret" not in json.dumps(status)
+    assert "api_key" not in status

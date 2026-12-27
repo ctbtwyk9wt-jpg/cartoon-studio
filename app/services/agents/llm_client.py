@@ -21,15 +21,13 @@ class LLMClient(Protocol):
         system_prompt: str,
         user_prompt: str,
         response_model: type[T],
-    ) -> T:
-        ...
+    ) -> T: ...
 
     def generate_chat(
         self,
         system_prompt: str,
         messages: list[dict[str, str]],
-    ) -> str:
-        ...
+    ) -> str: ...
 
 
 def _extract_json_block(raw_text: str) -> str:
@@ -128,9 +126,7 @@ class OpenAICompatibleClient:
         transport: httpx.BaseTransport | None = None,
     ) -> None:
         self.api_key = (api_key if api_key is not None else os.getenv("CLOUD_LLM_API_KEY", "")).strip()
-        self.base_url = (
-            base_url or os.getenv("CLOUD_LLM_BASE_URL", "https://api.groq.com/openai/v1")
-        ).rstrip("/")
+        self.base_url = (base_url or os.getenv("CLOUD_LLM_BASE_URL", "https://api.groq.com/openai/v1")).rstrip("/")
         self.model = model or os.getenv("CLOUD_LLM_MODEL", "openai/gpt-oss-120b")
         self.timeout = timeout or float(os.getenv("CLOUD_LLM_TIMEOUT", "60"))
         self._transport = transport

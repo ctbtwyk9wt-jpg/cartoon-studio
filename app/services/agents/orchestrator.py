@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import threading
 import uuid
 from datetime import datetime, timezone
 from typing import Any
@@ -57,6 +58,7 @@ class ShowrunnerOrchestrator:
         self.llm: LLMClient = llm or build_llm_client()
         self._runs: dict[str, AgentRunState] = {}
         self._custom_profiles: dict[str, AgentProfile] = {}
+        self._lock = threading.RLock()
         self._story_architect = StoryArchitectAgent()
         self._storyboard_lead = StoryboardLeadAgent()
         self._art_stylist = ArtStylistAgent()
@@ -80,9 +82,7 @@ class ShowrunnerOrchestrator:
         base = self.get_profile(agent_id)
         if not base:
             raise KeyError(f"Unknown agent id: {agent_id}")
-        updated = base.model_copy(
-            update={k: v for k, v in req.model_dump(exclude_none=True).items()}
-        )
+        updated = base.model_copy(update={k: v for k, v in req.model_dump(exclude_none=True).items()})
         self._custom_profiles[agent_id] = updated
         return updated
 
@@ -104,10 +104,12 @@ class ShowrunnerOrchestrator:
         )
 
     def get_run(self, run_id: str) -> AgentRunState | None:
-        return self._runs.get(run_id)
+        with self._lock:
+            return self._runs.get(run_id)
 
     def list_runs(self, project_id: str | None = None) -> list[AgentRunState]:
-        runs = list(self._runs.values())
+        with self._lock:
+            runs = list(self._runs.values())
         if project_id:
             return [r for r in runs if r.project_id == project_id]
         return runs
@@ -171,9 +173,7 @@ class ShowrunnerOrchestrator:
                 else "Answer concisely and practically in your specialist role."
             )
             system_prompt = (
-                f"{profile.system_persona}\n"
-                f"{group_hint}\n"
-                "Respond in the same language as the user's message."
+                f"{profile.system_persona}\n{group_hint}\nRespond in the same language as the user's message."
             )
             if context_note:
                 system_prompt += f"\nStudio context: {context_note}"
@@ -233,7 +233,8 @@ class ShowrunnerOrchestrator:
             selected_characters=selected_chars,
             active_stages=active_stages,
         )
-        self._runs[state.run_id] = state
+        with self._lock:
+            self._runs[state.run_id] = state
         self._log(
             state,
             "showrunner",
@@ -246,7 +247,8 @@ class ShowrunnerOrchestrator:
         return self._advance(state)
 
     def handle_checkpoint(self, run_id: str, req: CheckpointApprovalRequest) -> AgentRunState:
-        state = self._runs.get(run_id)
+        with self._lock:
+            state = self._runs.get(run_id)
         if not state:
             raise KeyError(f"Run not found: {run_id}")
         if state.status != "awaiting_approval":
@@ -349,9 +351,7 @@ class ShowrunnerOrchestrator:
             )
         elif stage == "art_stylist":
             assert state.storyboard is not None
-            out = self._art_stylist.run(
-                self.llm, state.storyboard, state.selected_characters, feedback=feedback
-            )
+            out = self._art_stylist.run(self.llm, state.storyboard, state.selected_characters, feedback=feedback)
             state.visuals = out
             self._log(
                 state,

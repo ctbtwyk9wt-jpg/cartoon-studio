@@ -9,6 +9,7 @@ a = Analysis(
     binaries=[],
     datas=[
         ("app/static/index.html", "app/static"),
+        ("app/static/agents.html", "app/static"),
     ],
     hiddenimports=[
         "uvicorn.logging",

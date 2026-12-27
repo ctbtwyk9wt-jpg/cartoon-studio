@@ -6,6 +6,8 @@ __pycache__/
 .venv/
 venv/
 env/
+.pytest_cache/
+.ruff_cache/
 
 # PyInstaller build artifacts
 build/

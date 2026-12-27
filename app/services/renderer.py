@@ -8,7 +8,7 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
-from app.config import PRESETS, get_ffmpeg_path, get_ffprobe_path
+from app.config import PRESETS, get_ffmpeg_path, get_ffprobe_path, get_settings
 from app.services.subtitles import (
     generate_ass_from_dialogue,
     generate_ass_from_whisper,
@@ -34,9 +34,19 @@ LOGO_POSITIONS: dict[str, str] = {
 
 
 def _run(cmd: list[str]) -> str:
-    result = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    timeout = get_settings().ffmpeg_timeout_sec
+    try:
+        result = subprocess.run(
+            cmd,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            timeout=timeout,
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise RuntimeError(f"FFmpeg timed out after {timeout} seconds") from exc
     if result.returncode != 0:
-        raise RuntimeError(f"Ошибка FFmpeg:\n{result.stderr[-1600:]}")
+        raise RuntimeError(f"FFmpeg error:\n{result.stderr[-1600:]}")
     return result.stdout.strip()
 
 
@@ -90,29 +100,61 @@ def _normalize_standalone_clip(
     """Нормализует интро или аутро к тому же разрешению, FPS и 48kHz стерео."""
     ffmpeg = get_ffmpeg_path()
     dur = get_duration(video_path)
-    vf = (
-        f"scale={width}:{height}:force_original_aspect_ratio=increase,"
-        f"crop={width}:{height},fps={fps},format=yuv420p"
-    )
+    vf = f"scale={width}:{height}:force_original_aspect_ratio=increase,crop={width}:{height},fps={fps},format=yuv420p"
     if has_audio_stream(video_path):
         cmd = [
-            ffmpeg, "-y", "-i", str(video_path),
-            "-vf", vf,
-            "-af", "aresample=48000,aformat=channel_layouts=stereo",
-            "-map", "0:v:0", "-map", "0:a:0",
-            "-c:v", "libx264", "-preset", "veryfast", "-crf", "20",
-            "-c:a", "aac", "-b:a", "192k",
+            ffmpeg,
+            "-y",
+            "-i",
+            str(video_path),
+            "-vf",
+            vf,
+            "-af",
+            "aresample=48000,aformat=channel_layouts=stereo",
+            "-map",
+            "0:v:0",
+            "-map",
+            "0:a:0",
+            "-c:v",
+            "libx264",
+            "-preset",
+            "veryfast",
+            "-crf",
+            "20",
+            "-c:a",
+            "aac",
+            "-b:a",
+            "192k",
             str(out_path),
         ]
     else:
         cmd = [
-            ffmpeg, "-y", "-i", str(video_path),
-            "-f", "lavfi", "-i", "anullsrc=channel_layout=stereo:sample_rate=48000",
-            "-vf", vf,
-            "-map", "0:v:0", "-map", "1:a:0",
-            "-t", f"{dur:.3f}",
-            "-c:v", "libx264", "-preset", "veryfast", "-crf", "20",
-            "-c:a", "aac", "-b:a", "192k",
+            ffmpeg,
+            "-y",
+            "-i",
+            str(video_path),
+            "-f",
+            "lavfi",
+            "-i",
+            "anullsrc=channel_layout=stereo:sample_rate=48000",
+            "-vf",
+            vf,
+            "-map",
+            "0:v:0",
+            "-map",
+            "1:a:0",
+            "-t",
+            f"{dur:.3f}",
+            "-c:v",
+            "libx264",
+            "-preset",
+            "veryfast",
+            "-crf",
+            "20",
+            "-c:a",
+            "aac",
+            "-b:a",
+            "192k",
             str(out_path),
         ]
     _run(cmd)
@@ -158,11 +200,7 @@ def _normalize_scene(
         input_trim.extend(["-t", f"{effective_vid_dur:.3f}"])
 
     if has_voice:
-        target_dur = (
-            max(effective_vid_dur, aud_dur + pause_sec)
-            if keep_video_length
-            else (aud_dur + pause_sec)
-        )
+        target_dur = max(effective_vid_dur, aud_dur + pause_sec) if keep_video_length else (aud_dur + pause_sec)
         if target_dur > effective_vid_dur + 0.05:
             extra = target_dur - effective_vid_dur
             vf_parts.append(f"tpad=stop_mode=clone:stop_duration={extra:.3f}")
@@ -180,13 +218,11 @@ def _normalize_scene(
         voice_idx = next_idx
         next_idx += 1
         filter_parts.append(
-            f"[{voice_idx}:a]apad=whole_dur={target_dur:.3f},"
-            "aresample=48000,aformat=channel_layouts=stereo[abase]"
+            f"[{voice_idx}:a]apad=whole_dur={target_dur:.3f},aresample=48000,aformat=channel_layouts=stereo[abase]"
         )
     elif has_audio_stream(video_path):
         filter_parts.append(
-            f"[0:a]apad=whole_dur={target_dur:.3f},"
-            "aresample=48000,aformat=channel_layouts=stereo[abase]"
+            f"[0:a]apad=whole_dur={target_dur:.3f},aresample=48000,aformat=channel_layouts=stereo[abase]"
         )
     else:
         inputs.extend(["-f", "lavfi", "-i", "anullsrc=channel_layout=stereo:sample_rate=48000"])
@@ -202,22 +238,33 @@ def _normalize_scene(
             f"[{sfx_idx}:a]volume={sfx_volume:.3f},aresample=48000,"
             f"aformat=channel_layouts=stereo,apad=whole_dur={target_dur:.3f}[asfx]"
         )
-        filter_parts.append(
-            "[abase][asfx]amix=inputs=2:duration=first:dropout_transition=0:normalize=0[aout]"
-        )
+        filter_parts.append("[abase][asfx]amix=inputs=2:duration=first:dropout_transition=0:normalize=0[aout]")
         audio_map = "[aout]"
     else:
         audio_map = "[abase]"
 
     cmd = [
-        ffmpeg, "-y",
+        ffmpeg,
+        "-y",
         *inputs,
-        "-filter_complex", ";".join(filter_parts),
-        "-map", "[vout]",
-        "-map", audio_map,
-        "-t", f"{target_dur:.3f}",
-        "-c:v", "libx264", "-preset", "veryfast", "-crf", "20",
-        "-c:a", "aac", "-b:a", "192k",
+        "-filter_complex",
+        ";".join(filter_parts),
+        "-map",
+        "[vout]",
+        "-map",
+        audio_map,
+        "-t",
+        f"{target_dur:.3f}",
+        "-c:v",
+        "libx264",
+        "-preset",
+        "veryfast",
+        "-crf",
+        "20",
+        "-c:a",
+        "aac",
+        "-b:a",
+        "192k",
         str(out_path),
     ]
     _run(cmd)
@@ -251,9 +298,16 @@ def _merge_scenes_with_transitions(
         )
         _run(
             [
-                ffmpeg, "-y",
-                "-f", "concat", "-safe", "0", "-i", str(concat_list),
-                "-c", "copy",
+                ffmpeg,
+                "-y",
+                "-f",
+                "concat",
+                "-safe",
+                "0",
+                "-i",
+                str(concat_list),
+                "-c",
+                "copy",
                 str(out_path),
             ]
         )
@@ -271,7 +325,9 @@ def _merge_scenes_with_transitions(
     # Нормализуем таймбазы всех клипов перед xfade
     for i in range(n):
         filter_parts.append(f"[{i}:v]setpts=PTS-STARTPTS,fps=30,format=yuv420p[v{i}]")
-        filter_parts.append(f"[{i}:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,asetpts=PTS-STARTPTS[a{i}]")
+        filter_parts.append(
+            f"[{i}:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,asetpts=PTS-STARTPTS[a{i}]"
+        )
 
     cur_v = "v0"
     cur_a = "a0"
@@ -281,26 +337,35 @@ def _merge_scenes_with_transitions(
         offset = max(0.0, cum_dur - td)
         next_v = f"xv{i}" if i < n - 1 else "vout"
         next_a = f"xa{i}" if i < n - 1 else "aout"
-        filter_parts.append(
-            f"[{cur_v}][v{i}]xfade=transition={tr}:duration={td:.3f}:offset={offset:.3f}[{next_v}]"
-        )
-        filter_parts.append(
-            f"[{cur_a}][a{i}]acrossfade=d={td:.3f}:c1=tri:c2=tri[{next_a}]"
-        )
+        filter_parts.append(f"[{cur_v}][v{i}]xfade=transition={tr}:duration={td:.3f}:offset={offset:.3f}[{next_v}]")
+        filter_parts.append(f"[{cur_a}][a{i}]acrossfade=d={td:.3f}:c1=tri:c2=tri[{next_a}]")
         cur_v = next_v
         cur_a = next_a
         cum_dur = cum_dur + durations[i] - td
 
     _run(
         [
-            ffmpeg, "-y",
+            ffmpeg,
+            "-y",
             *inputs,
-            "-filter_complex", ";".join(filter_parts),
-            "-map", "[vout]",
-            "-map", "[aout]",
-            "-c:v", "libx264", "-preset", "veryfast", "-crf", "20",
-            "-pix_fmt", "yuv420p",
-            "-c:a", "aac", "-b:a", "192k",
+            "-filter_complex",
+            ";".join(filter_parts),
+            "-map",
+            "[vout]",
+            "-map",
+            "[aout]",
+            "-c:v",
+            "libx264",
+            "-preset",
+            "veryfast",
+            "-crf",
+            "20",
+            "-pix_fmt",
+            "yuv420p",
+            "-c:a",
+            "aac",
+            "-b:a",
+            "192k",
             str(out_path),
         ]
     )
@@ -309,13 +374,10 @@ def _merge_scenes_with_transitions(
 
 def render_project(project: dict[str, Any], output_path: Path) -> dict[str, Any]:
     """Полный рендер проекта v2: сцены + SFX + xfade + LUT + лого + субтитры + ducking + интро/аутро."""
-    ffmpeg = get_ffmpeg_path()
-    ready_scenes = [
-        s for s in project.get("scenes", [])
-        if s.get("video_path") and Path(s["video_path"]).exists()
-    ]
+    ready_scenes = [s for s in project.get("scenes", []) if s.get("video_path") and Path(s["video_path"]).exists()]
     if not ready_scenes:
-        raise ValueError("Нет ни одной сцены с загруженным видеофайлом.")
+        raise ValueError("No scenes have an uploaded video file.")
+    ffmpeg = get_ffmpeg_path()
 
     fmt = project.get("format", "shorts")
     width, height = PRESETS.get(fmt, PRESETS["shorts"])
@@ -367,12 +429,10 @@ def render_project(project: dict[str, Any], output_path: Path) -> dict[str, Any]
         # Пересчитываем таймкоды реплик с учетом нахлеста xfade
         timeline_entries: list[dict[str, Any]] = []
         cursor = 0.0
-        for idx, (scene, dur) in enumerate(zip(ready_scenes, durations)):
+        for idx, (scene, dur) in enumerate(zip(ready_scenes, durations, strict=True)):
             start = max(0.0, cursor - (actual_td if idx > 0 else 0.0))
             end = start + dur
-            timeline_entries.append(
-                {"start": start, "end": end, "dialogue": scene.get("dialogue", "")}
-            )
+            timeline_entries.append({"start": start, "end": end, "dialogue": scene.get("dialogue", "")})
             cursor = end
 
         # Генерируем субтитры для основной части
@@ -422,8 +482,7 @@ def render_project(project: dict[str, Any], output_path: Path) -> dict[str, Any]
             logo_w = max(80, int(width * 0.14))
             pos_expr = LOGO_POSITIONS.get(logo_position, LOGO_POSITIONS["top_right"])
             filter_parts.append(
-                f"[{logo_idx}:v]scale={logo_w}:-1,format=rgba,"
-                f"colorchannelmixer=aa={logo_opacity:.2f}[logo_rgba]"
+                f"[{logo_idx}:v]scale={logo_w}:-1,format=rgba,colorchannelmixer=aa={logo_opacity:.2f}[logo_rgba]"
             )
             filter_parts.append(f"[{cur_v}][logo_rgba]overlay={pos_expr}[vlogo]")
             cur_v = "vlogo"
@@ -457,9 +516,7 @@ def render_project(project: dict[str, Any], output_path: Path) -> dict[str, Any]
                     "[voice_main][bgm_ducked]amix=inputs=2:duration=first:dropout_transition=2:normalize=0[aout]"
                 )
             else:
-                filter_parts.append(
-                    "[0:a][bgm_raw]amix=inputs=2:duration=first:dropout_transition=2:normalize=0[aout]"
-                )
+                filter_parts.append("[0:a][bgm_raw]amix=inputs=2:duration=first:dropout_transition=2:normalize=0[aout]")
             cur_a = "aout"
 
         if filter_parts:
@@ -506,9 +563,18 @@ def render_project(project: dict[str, Any], output_path: Path) -> dict[str, Any]
             )
             _run(
                 [
-                    ffmpeg, "-y",
-                    "-f", "concat", "-safe", "0", "-i", str(final_concat),
-                    "-c", "copy", "-movflags", "+faststart",
+                    ffmpeg,
+                    "-y",
+                    "-f",
+                    "concat",
+                    "-safe",
+                    "0",
+                    "-i",
+                    str(final_concat),
+                    "-c",
+                    "copy",
+                    "-movflags",
+                    "+faststart",
                     str(output_path),
                 ]
             )
