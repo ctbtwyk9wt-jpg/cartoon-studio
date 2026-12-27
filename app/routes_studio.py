@@ -28,6 +28,22 @@ ColorPreset = Literal["none", "warm_cartoon", "cinematic", "vibrant", "soft_past
 LogoPosition = Literal["top_right", "top_left", "bottom_right", "bottom_left"]
 
 _SAFE_SUFFIX = re.compile(r"^\.[A-Za-z0-9]{1,8}$")
+_MEDIA_TYPES = {
+    ".mp4": "video/mp4",
+    ".webm": "video/webm",
+    ".mov": "video/quicktime",
+    ".mkv": "video/x-matroska",
+    ".mp3": "audio/mpeg",
+    ".wav": "audio/wav",
+    ".m4a": "audio/mp4",
+    ".aac": "audio/aac",
+    ".ogg": "audio/ogg",
+}
+_SCENE_MEDIA_FIELDS = {
+    "video": "video_path",
+    "audio": "audio_path",
+    "sfx": "sfx_path",
+}
 
 
 class CharacterCreate(BaseModel):
@@ -35,6 +51,13 @@ class CharacterCreate(BaseModel):
     visual_prompt: str = Field(..., min_length=1, max_length=2000)
     style_tag: str = Field(default="", max_length=400)
     voice_note: str = Field(default="", max_length=300)
+
+
+class CharacterUpdate(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=120)
+    visual_prompt: str | None = Field(default=None, min_length=1, max_length=2000)
+    style_tag: str | None = Field(default=None, max_length=400)
+    voice_note: str | None = Field(default=None, max_length=300)
 
 
 class ProjectCreate(BaseModel):
@@ -135,10 +158,50 @@ def _save_upload(project_id: str, subdir: str, upload: UploadFile) -> Path:
     return dest
 
 
+def _allowed_media_roots() -> list[Path]:
+    settings = get_settings()
+    return [Path(settings.projects_dir).resolve(), Path(settings.studio_data_dir).resolve()]
+
+
+def _resolve_stored_media(raw_path: str | None) -> Path:
+    if not raw_path:
+        raise HTTPException(status_code=404, detail="Media not found")
+    path = Path(raw_path).resolve()
+    if not path.is_file():
+        raise HTTPException(status_code=404, detail="Media file was not found on disk")
+    for root in _allowed_media_roots():
+        try:
+            path.relative_to(root)
+            return path
+        except ValueError:
+            continue
+    raise HTTPException(status_code=404, detail="Media not found")
+
+
+def _media_type_for(path: Path) -> str:
+    return _MEDIA_TYPES.get(path.suffix.lower(), "application/octet-stream")
+
+
 @router.get("/", response_class=HTMLResponse)
 def index() -> HTMLResponse:
     html_file = STATIC_DIR / "index.html"
     return HTMLResponse(html_file.read_text(encoding="utf-8"))
+
+
+@router.get("/studio.css", include_in_schema=False)
+def studio_css() -> FileResponse:
+    css_file = STATIC_DIR / "studio.css"
+    if not css_file.is_file():
+        raise HTTPException(status_code=404, detail="studio.css not found")
+    return FileResponse(css_file, media_type="text/css")
+
+
+@router.get("/studio.js", include_in_schema=False)
+def studio_js() -> FileResponse:
+    js_file = STATIC_DIR / "studio.js"
+    if not js_file.is_file():
+        raise HTTPException(status_code=404, detail="studio.js not found")
+    return FileResponse(js_file, media_type="text/javascript")
 
 
 @router.get("/api/characters")
@@ -154,6 +217,14 @@ def api_create_character(payload: CharacterCreate) -> dict[str, Any]:
         style_tag=payload.style_tag,
         voice_note=payload.voice_note,
     )
+
+
+@router.patch("/api/characters/{char_id}")
+def api_update_character(char_id: str, payload: CharacterUpdate) -> dict[str, Any]:
+    char = db.update_character(char_id, payload.model_dump(exclude_none=True))
+    if not char:
+        raise HTTPException(status_code=404, detail="Character not found")
+    return char
 
 
 @router.delete("/api/characters/{char_id}")
@@ -265,6 +336,18 @@ def api_reorder(project_id: str, payload: ReorderRequest) -> dict[str, Any]:
     if proj is None:
         raise HTTPException(status_code=404, detail="Project not found")
     return proj
+
+
+@router.get("/api/scenes/{scene_id}/media/{kind}")
+def api_scene_media(scene_id: str, kind: str) -> FileResponse:
+    field = _SCENE_MEDIA_FIELDS.get(kind)
+    if not field:
+        raise HTTPException(status_code=400, detail="Unknown media kind")
+    scene = db.get_scene(scene_id)
+    if not scene:
+        raise HTTPException(status_code=404, detail="Scene not found")
+    path = _resolve_stored_media(scene.get(field))
+    return FileResponse(path, media_type=_media_type_for(path), filename=path.name)
 
 
 @router.post("/api/scenes/{scene_id}/upload-video")
