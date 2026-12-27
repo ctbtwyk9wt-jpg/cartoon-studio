@@ -21,6 +21,28 @@ else:
 
 STATIC_DIR = BUNDLE_DIR / "app" / "static"
 BIN_DIR = APP_ROOT / "bin"
+TMP_DATA_DIR = Path("/tmp/cartoon-studio")
+
+
+def _ensure_writable_dir(path: Path) -> bool:
+    """Return True when the process can create and write files in path."""
+    try:
+        path.mkdir(parents=True, exist_ok=True)
+        probe = path / ".write_probe"
+        probe.write_text("ok", encoding="utf-8")
+        probe.unlink(missing_ok=True)
+        return True
+    except OSError:
+        return False
+
+
+def _default_data_dir() -> Path:
+    preferred = APP_ROOT / "studio_data"
+    if _ensure_writable_dir(preferred):
+        return preferred
+    _ensure_writable_dir(TMP_DATA_DIR)
+    return TMP_DATA_DIR
+
 
 PRESETS: dict[str, tuple[int, int]] = {
     "shorts": (1080, 1920),
@@ -105,8 +127,14 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def _resolve_paths_and_aliases(self) -> Settings:
-        data_dir = Path(self.studio_data_dir) if self.studio_data_dir else (APP_ROOT / "studio_data")
+        data_dir = Path(self.studio_data_dir) if self.studio_data_dir else _default_data_dir()
+        if not _ensure_writable_dir(data_dir):
+            data_dir = TMP_DATA_DIR
+            _ensure_writable_dir(data_dir)
         projects = Path(self.projects_dir) if self.projects_dir else (data_dir / "projects")
+        if not _ensure_writable_dir(projects):
+            projects = data_dir / "projects"
+            _ensure_writable_dir(projects)
         self.studio_data_dir = data_dir
         self.projects_dir = projects
 
