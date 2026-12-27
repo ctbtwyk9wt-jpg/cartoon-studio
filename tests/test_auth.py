@@ -35,6 +35,31 @@ def test_unauthenticated_writes_are_rejected(anon_client):
     assert run.status_code == 401
 
 
+def test_root_page_renders_without_viewer_or_write_token(monkeypatch):
+    from fastapi.testclient import TestClient
+
+    monkeypatch.setenv("APP_ENV", "production")
+    monkeypatch.setenv("CURSOR_APP_ID", "preview-app")
+    monkeypatch.delenv("STUDIO_WRITE_TOKEN", raising=False)
+    from app.config import reload_settings
+    from app.main import app
+
+    reload_settings()
+    try:
+        with TestClient(app) as hosted:
+            response = hosted.get("/")
+            assert response.status_code == 200
+            assert "Cartoon Studio" in response.text
+            status = hosted.get("/api/auth/status")
+            assert status.status_code == 200
+            assert status.json()["can_write"] is False
+    finally:
+        monkeypatch.setenv("APP_ENV", "test")
+        monkeypatch.setenv("STUDIO_WRITE_TOKEN", "test-write-token")
+        monkeypatch.delenv("CURSOR_APP_ID", raising=False)
+        reload_settings()
+
+
 def test_authenticated_write_succeeds(client):
     created = client.post("/api/projects", json={"title": "Owner edit"})
     assert created.status_code == 200

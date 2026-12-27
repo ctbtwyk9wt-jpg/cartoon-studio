@@ -6,14 +6,11 @@ import hmac
 import os
 from typing import Any
 
-import httpx
-import jwt
 from fastapi import HTTPException, Request
-from jwt import PyJWKClient
 
 from app.config import get_settings
 
-_JWK_CLIENTS: dict[str, PyJWKClient] = {}
+_JWK_CLIENTS: dict[str, Any] = {}
 
 
 def _published() -> bool:
@@ -34,14 +31,19 @@ def _bearer_token(request: Request) -> str:
 def _token_matches(candidate: str, expected: str) -> bool:
     if not candidate or not expected:
         return False
-    return hmac.compare_digest(candidate, expected)
+    return hmac.compare_digest(
+        hmac.new(b"studio-write", candidate.encode("utf-8"), "sha256").digest(),
+        hmac.new(b"studio-write", expected.encode("utf-8"), "sha256").digest(),
+    )
 
 
 def _identity_token(request: Request) -> str:
     return (request.headers.get("x-cursor-identity-v2") or request.headers.get("x-cursor-identity") or "").strip()
 
 
-def _jwk_client(issuer: str) -> PyJWKClient:
+def _jwk_client(issuer: str) -> Any:
+    from jwt import PyJWKClient
+
     client = _JWK_CLIENTS.get(issuer)
     if client is None:
         client = PyJWKClient(issuer.rstrip("/") + "/keys")
@@ -56,6 +58,8 @@ def identity_is_verified(request: Request) -> bool:
     if not token or not app_id or not issuer:
         return False
     try:
+        import jwt
+
         signing_key = _jwk_client(issuer).get_signing_key_from_jwt(token)
         jwt.decode(
             token,
@@ -65,7 +69,7 @@ def identity_is_verified(request: Request) -> bool:
             issuer=issuer,
         )
         return True
-    except (jwt.PyJWTError, httpx.HTTPError, OSError, ValueError):
+    except Exception:
         return False
 
 

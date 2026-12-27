@@ -33,9 +33,12 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
     settings = get_settings()
     if settings.app_env == "production" and not settings.database_url:
         logger.warning("DATABASE_URL is unset; falling back to SQLite for this process")
-    db.init_db()
-    if settings.app_env != "test":
-        seed_demo_workspace()
+    try:
+        db.init_db()
+        if settings.app_env != "test":
+            seed_demo_workspace()
+    except Exception:
+        logger.exception("studio_startup_degraded")
     logger.info("application_started", extra={"path": settings.app_env})
     try:
         yield
