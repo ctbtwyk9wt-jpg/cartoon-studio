@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import os
 import threading
 import webbrowser
 from collections.abc import AsyncIterator
@@ -39,6 +40,18 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
             seed_demo_workspace()
     except Exception:
         logger.exception("studio_startup_degraded")
+        if settings.database_url:
+            os.environ["DATABASE_URL"] = ""
+            from app.config import reload_settings
+
+            reload_settings()
+            db.dispose_engines()
+            try:
+                db.init_db()
+                if settings.app_env != "test":
+                    seed_demo_workspace()
+            except Exception:
+                logger.exception("studio_sqlite_fallback_failed")
     logger.info("application_started", extra={"path": settings.app_env})
     try:
         yield

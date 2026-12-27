@@ -23,8 +23,15 @@ def test_settings_reject_invalid_log_level():
 def test_settings_accept_sqlite_and_postgres_urls():
     sqlite = Settings(database_url="sqlite:///./studio_data/studio.db")
     postgres = Settings(database_url="postgresql+psycopg://cartoon:pw@localhost:5432/cartoon_studio")
+    hosted = Settings(database_url="postgres://cartoon:pw@localhost:5432/cartoon_studio")
     assert sqlite.database_url.startswith("sqlite://")
     assert postgres.database_url.startswith("postgresql+psycopg://")
+    assert hosted.database_url.startswith("postgresql+psycopg://")
+
+
+def test_settings_accept_hosted_app_env_alias():
+    settings = Settings(app_env="prod")
+    assert settings.app_env == "production"
 
 
 def test_legacy_ollama_url_alias(monkeypatch):

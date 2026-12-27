@@ -103,12 +103,27 @@ class Settings(BaseSettings):
             return value.strip().upper()
         return value
 
-    @field_validator("llm_provider", "app_env", mode="before")
+    @field_validator("llm_provider", mode="before")
     @classmethod
     def _normalize_lower(cls, value: object) -> object:
         if isinstance(value, str):
             return value.strip().lower()
         return value
+
+    @field_validator("app_env", mode="before")
+    @classmethod
+    def _normalize_app_env(cls, value: object) -> object:
+        if not isinstance(value, str):
+            return value
+        normalized = value.strip().lower()
+        aliases = {
+            "prod": "production",
+            "production": "production",
+            "dev": "development",
+            "development": "development",
+            "test": "test",
+        }
+        return aliases.get(normalized, "development")
 
     @field_validator("database_url")
     @classmethod
@@ -116,7 +131,11 @@ class Settings(BaseSettings):
         url = (value or "").strip()
         if not url:
             return ""
-        if url.startswith(("sqlite://", "postgresql://", "postgresql+psycopg://")):
+        if url.startswith("postgres://"):
+            url = "postgresql+psycopg://" + url[len("postgres://") :]
+        elif url.startswith("postgresql://"):
+            url = "postgresql+psycopg://" + url[len("postgresql://") :]
+        if url.startswith(("sqlite://", "postgresql+psycopg://")):
             return url
         raise ValueError("DATABASE_URL must start with sqlite:// or postgresql")
 
