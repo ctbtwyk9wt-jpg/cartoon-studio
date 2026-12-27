@@ -8,10 +8,12 @@ import webbrowser
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.staticfiles import StaticFiles
 
 from app import db
+from app.auth import auth_status
+from app.auth_middleware import WriteAuthMiddleware
 from app.config import STATIC_DIR, get_settings
 from app.demo_seed import seed_demo_workspace
 from app.errors import register_exception_handlers
@@ -45,6 +47,14 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
 app = FastAPI(title="Cartoon Studio", version="2.1.0", lifespan=lifespan)
 app.add_middleware(RequestContextMiddleware)
 app.add_middleware(ExpensiveRouteRateLimitMiddleware)
+app.add_middleware(WriteAuthMiddleware)
+
+
+@app.get("/api/auth/status")
+def api_auth_status(request: Request) -> dict[str, object]:
+    return auth_status(request)
+
+
 register_exception_handlers(app)
 app.include_router(health_router)
 app.include_router(studio_router)

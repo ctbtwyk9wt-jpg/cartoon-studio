@@ -150,6 +150,9 @@ img, video { max-width: 100%; display: block; }
 .status-pill.warn .dot { background: var(--warn); }
 .status-pill.err { color: var(--err); }
 .status-pill.err .dot { background: var(--err); }
+.status-pill.demo { color: var(--warn); }
+.status-pill.demo .dot { background: var(--warn); }
+body.demo-mode .write-action { opacity: 0.72; }
 
 .primary {
   background: #fff;

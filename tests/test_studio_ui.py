@@ -29,6 +29,8 @@ def test_studio_page_wires_health_and_render_controls(client):
     response = client.get("/")
     assert response.status_code == 200
     html = response.text
+    assert 'id="demoPill"' in html
+    assert "Demo mode (read-only)" in html
     assert 'id="healthPill"' in html
     assert 'id="readyPill"' in html
     assert 'id="renderBtn"' in html

@@ -695,6 +695,13 @@
       return /^#[0-9A-Fa-f]{3,8}$/.test(value || "") ? value : "#93c5fd";
     }
 
+    function writeHeaders(extra = {}) {
+      const headers = { ...extra };
+      const token = sessionStorage.getItem("studioWriteToken");
+      if (token) headers.Authorization = `Bearer ${token}`;
+      return headers;
+    }
+
     function persistChats() {
       localStorage.setItem(CHAT_KEY, JSON.stringify(savedChats.slice(0, 15)));
       renderSideChats();
@@ -861,9 +868,13 @@
           const persona = document.getElementById(`persona-${id}`).value;
           const resp = await fetch(`/api/agents/team/${id}`, {
             method: "PATCH",
-            headers: { "Content-Type": "application/json" },
+            headers: writeHeaders({ "Content-Type": "application/json" }),
             body: JSON.stringify({ system_persona: persona }),
           });
+          if (resp.status === 401) {
+            alert("Sign in to edit this demo.");
+            return;
+          }
           if (resp.ok) {
             const updated = await resp.json();
             allAgents = allAgents.map(x => x.id === id ? updated : x);
@@ -875,7 +886,11 @@
       el.querySelectorAll("[data-reset]").forEach(btn => {
         btn.addEventListener("click", async () => {
           const id = btn.dataset.reset;
-          const resp = await fetch(`/api/agents/team/${id}/reset`, { method: "POST" });
+          const resp = await fetch(`/api/agents/team/${id}/reset`, { method: "POST", headers: writeHeaders() });
+          if (resp.status === 401) {
+            alert("Sign in to edit this demo.");
+            return;
+          }
           if (resp.ok) {
             const updated = await resp.json();
             allAgents = allAgents.map(x => x.id === id ? updated : x);
@@ -971,7 +986,7 @@
       try {
         const resp = await fetch("/api/agents/chat", {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: writeHeaders({ "Content-Type": "application/json" }),
           body: JSON.stringify({
             agent_ids: Array.from(chatAgentIds),
             message: text,
@@ -1057,10 +1072,15 @@
       try {
         const resp = await fetch(`/api/agents/projects/${activeProjectId}/run`, {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: writeHeaders({ "Content-Type": "application/json" }),
           body: JSON.stringify(payload),
         });
-        renderRun(await resp.json());
+        const data = await resp.json();
+        if (!resp.ok) {
+          alert(data.detail || "Sign in to edit this demo.");
+          return;
+        }
+        renderRun(data);
       } finally {
         btn.disabled = false;
         btn.textContent = "Assemble & Run Crew";
@@ -1082,11 +1102,16 @@
       if (!currentRunId) return;
       const resp = await fetch(`/api/agents/runs/${currentRunId}/approve`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: writeHeaders({ "Content-Type": "application/json" }),
         body: JSON.stringify({ approved, feedback: document.getElementById("feedbackInput").value }),
       });
       document.getElementById("feedbackInput").value = "";
-      renderRun(await resp.json());
+      const data = await resp.json();
+      if (!resp.ok) {
+        alert(data.detail || "Sign in to edit this demo.");
+        return;
+      }
+      renderRun(data);
     }
 
     document.getElementById("approveBtn").addEventListener("click", () => sendCheckpoint(true));

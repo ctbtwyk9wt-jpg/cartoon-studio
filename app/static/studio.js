@@ -10,6 +10,7 @@ const state = {
   automations: [],
   run: null,
   busy: false,
+  canWrite: true,
 };
 
 const $ = (id) => document.getElementById(id);
@@ -31,8 +32,26 @@ function formatDetail(detail) {
   return String(detail);
 }
 
+function writeHeaders(extra = {}) {
+  const headers = { ...extra };
+  const token = sessionStorage.getItem("studioWriteToken");
+  if (token) headers.Authorization = `Bearer ${token}`;
+  return headers;
+}
+
+function requireWrite() {
+  if (state.canWrite) return true;
+  toast("Sign in to edit this demo.", "err");
+  return false;
+}
+
 async function api(url, opts = {}) {
-  const res = await fetch(url, opts);
+  const method = (opts.method || "GET").toUpperCase();
+  if (method !== "GET" && method !== "HEAD" && !requireWrite()) {
+    throw new Error("Sign in to edit this demo.");
+  }
+  const headers = writeHeaders(opts.headers || {});
+  const res = await fetch(url, { ...opts, headers });
   const text = await res.text();
   let data = {};
   try {
@@ -703,10 +722,23 @@ async function loadAutomations() {
     .join("");
 }
 
+async function loadAuthStatus() {
+  const status = await api("/api/auth/status");
+  state.canWrite = Boolean(status.can_write);
+  document.body.classList.toggle("demo-mode", !state.canWrite);
+  const pill = $("demoPill");
+  if (pill) {
+    pill.classList.toggle("demo", !state.canWrite);
+    pill.classList.toggle("hidden", state.canWrite);
+    pill.innerHTML = `<span class="dot"></span>${state.canWrite ? "Owner editing" : "Demo mode (read-only)"}`;
+  }
+}
+
 async function init() {
   bindEvents();
   bindUploads();
   try {
+    await loadAuthStatus();
     await loadHealth();
     await loadCharacters();
     await loadAutomations();

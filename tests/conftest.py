@@ -15,6 +15,7 @@ os.environ.setdefault("APP_ENV", "test")
 os.environ.setdefault("LOG_JSON", "false")
 os.environ.setdefault("LLM_PROVIDER", "ollama")
 os.environ.setdefault("CLOUD_LLM_API_KEY", "")
+os.environ.setdefault("STUDIO_WRITE_TOKEN", "test-write-token")
 
 _TMP_ROOT = Path(tempfile.mkdtemp(prefix="cs_pytest_"))
 os.environ.setdefault("STUDIO_DATA_DIR", str(_TMP_ROOT / "studio_data"))
@@ -31,6 +32,15 @@ def tmp_root() -> Path:
 
 @pytest.fixture
 def client() -> Iterator[TestClient]:
+    from app.main import app
+
+    with TestClient(app) as test_client:
+        test_client.headers["Authorization"] = "Bearer test-write-token"
+        yield test_client
+
+
+@pytest.fixture
+def anon_client() -> Iterator[TestClient]:
     from app.main import app
 
     with TestClient(app) as test_client:
