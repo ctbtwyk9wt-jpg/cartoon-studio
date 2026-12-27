@@ -3,19 +3,24 @@
 from __future__ import annotations
 
 import logging
+import os
 import threading
 import webbrowser
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.staticfiles import StaticFiles
 
 from app import db
+from app.auth import auth_status
+from app.auth_middleware import WriteAuthMiddleware
 from app.config import STATIC_DIR, get_settings
+from app.demo_seed import seed_demo_workspace
 from app.errors import register_exception_handlers
 from app.logging_config import configure_logging
 from app.middleware import RequestContextMiddleware
+from app.rate_limit import ExpensiveRouteRateLimitMiddleware
 from app.routes_agents import router as agents_router
 from app.routes_health import router as health_router
 from app.routes_studio import router as studio_router
@@ -28,8 +33,25 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
     configure_logging()
     settings = get_settings()
     if settings.app_env == "production" and not settings.database_url:
-        raise RuntimeError("DATABASE_URL is required when APP_ENV=production")
-    db.init_db()
+        logger.warning("DATABASE_URL is unset; falling back to SQLite for this process")
+    try:
+        db.init_db()
+        if settings.app_env != "test":
+            seed_demo_workspace()
+    except Exception:
+        logger.exception("studio_startup_degraded")
+        if settings.database_url:
+            os.environ["DATABASE_URL"] = ""
+            from app.config import reload_settings
+
+            reload_settings()
+            db.dispose_engines()
+            try:
+                db.init_db()
+                if settings.app_env != "test":
+                    seed_demo_workspace()
+            except Exception:
+                logger.exception("studio_sqlite_fallback_failed")
     logger.info("application_started", extra={"path": settings.app_env})
     try:
         yield
@@ -40,6 +62,15 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
 
 app = FastAPI(title="Cartoon Studio", version="2.1.0", lifespan=lifespan)
 app.add_middleware(RequestContextMiddleware)
+app.add_middleware(ExpensiveRouteRateLimitMiddleware)
+app.add_middleware(WriteAuthMiddleware)
+
+
+@app.get("/api/auth/status")
+def api_auth_status(request: Request) -> dict[str, object]:
+    return auth_status(request)
+
+
 register_exception_handlers(app)
 app.include_router(health_router)
 app.include_router(studio_router)

@@ -29,9 +29,20 @@ AGENTS_HTML_PATH = Path(__file__).resolve().parent / "static" / "agents.html"
 @router.get("/agents", response_class=HTMLResponse, include_in_schema=False)
 def agents_studio_page() -> HTMLResponse:
     """Serve the dark-mode AI Creative Crew Workspace UI."""
-    if not AGENTS_HTML_PATH.exists():
-        raise HTTPException(status_code=404, detail="agents.html UI not found")
-    return HTMLResponse(AGENTS_HTML_PATH.read_text(encoding="utf-8"))
+    candidates = [
+        AGENTS_HTML_PATH,
+        Path(__file__).resolve().parent / "static" / "agents.html",
+        Path.cwd() / "app" / "static" / "agents.html",
+    ]
+    html_file = next((path for path in candidates if path.is_file()), None)
+    if html_file is None:
+        return HTMLResponse(
+            '<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8" />'
+            "<title>Cartoon Studio AI</title></head><body>"
+            "<h1>Cartoon Studio AI</h1><p>Automations are unavailable until the studio files finish loading.</p>"
+            "</body></html>"
+        )
+    return HTMLResponse(html_file.read_text(encoding="utf-8"))
 
 
 @router.get("/api/agents/team", response_model=list[AgentProfile])

@@ -22,6 +22,7 @@ def test_agent_crew_automations_and_ui(client):
     assert ui.status_code == 200
     assert "Automations" in ui.text
     assert "/hook" in ui.text
+    assert "function escapeHtml" in ui.text
 
 
 def test_customize_and_reset_agent_persona(client):

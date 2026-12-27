@@ -683,6 +683,25 @@
     let chatHistory = [];
     let chatIsGroup = false;
 
+    function escapeHtml(value) {
+      return String(value ?? "")
+        .replaceAll("&", "&amp;")
+        .replaceAll("<", "&lt;")
+        .replaceAll(">", "&gt;")
+        .replaceAll('"', "&quot;");
+    }
+
+    function safeColor(value) {
+      return /^#[0-9A-Fa-f]{3,8}$/.test(value || "") ? value : "#93c5fd";
+    }
+
+    function writeHeaders(extra = {}) {
+      const headers = { ...extra };
+      const token = sessionStorage.getItem("studioWriteToken");
+      if (token) headers.Authorization = `Bearer ${token}`;
+      return headers;
+    }
+
     function persistChats() {
       localStorage.setItem(CHAT_KEY, JSON.stringify(savedChats.slice(0, 15)));
       renderSideChats();
@@ -728,8 +747,8 @@
         return;
       }
       el.innerHTML = allProjects.map(p => `
-        <div class="side-item ${p.id === activeProjectId ? "active" : ""}" data-proj="${p.id}">
-          <span>${p.title}</span><span style="font-size:11px;opacity:.7;">${p.scene_count}</span>
+        <div class="side-item ${p.id === activeProjectId ? "active" : ""}" data-proj="${escapeHtml(p.id)}">
+          <span>${escapeHtml(p.title)}</span><span style="font-size:11px;opacity:.7;">${escapeHtml(p.scene_count)}</span>
         </div>
       `).join("");
       el.querySelectorAll("[data-proj]").forEach(item => {
@@ -747,9 +766,9 @@
         return;
       }
       el.innerHTML = savedChats.map(c => `
-        <div class="side-item" data-chat-id="${c.id}">
-          <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${c.title}</span>
-          <span style="font-size:11px;opacity:.6;">${c.agentIds.length}</span>
+        <div class="side-item" data-chat-id="${escapeHtml(c.id)}">
+          <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(c.title)}</span>
+          <span style="font-size:11px;opacity:.6;">${escapeHtml((c.agentIds || []).length)}</span>
         </div>
       `).join("");
       el.querySelectorAll("[data-chat-id]").forEach(item => {
@@ -771,17 +790,17 @@
           card.className = `card ${isSel ? "selected" : ""}`;
           card.innerHTML = `
             <div class="status-dot"></div>
-            <div class="avatar" style="background:${agent.color};">${renderIcon(agent.icon)}</div>
+            <div class="avatar" style="background:${safeColor(agent.color)};">${renderIcon(agent.icon)}</div>
             <div class="card-top">
-              <div class="card-title">${agent.name}</div>
-              <span class="badge">${agent.badge}</span>
+              <div class="card-title">${escapeHtml(agent.name)}</div>
+              <span class="badge">${escapeHtml(agent.badge)}</span>
             </div>
-            <div class="card-desc">${agent.description}</div>
+            <div class="card-desc">${escapeHtml(agent.description)}</div>
             <div class="card-footer">
-              <button class="chat-pill-btn" data-chat="${agent.id}">💬 Chat</button>
+              <button class="chat-pill-btn" data-chat="${escapeHtml(agent.id)}">💬 Chat</button>
               ${agent.is_core
                 ? `<span class="toggle-pill" style="cursor:default;">Core</span>`
-                : `<button class="toggle-pill" data-toggle="${agent.id}">${isSel ? "Active" : "Off"}</button>`}
+                : `<button class="toggle-pill" data-toggle="${escapeHtml(agent.id)}">${isSel ? "Active" : "Off"}</button>`}
             </div>
           `;
           card.querySelector("[data-chat]").addEventListener("click", () => openChat([agent.id], false));
@@ -803,13 +822,13 @@
         <div class="auto-card">
           <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
             <div>
-              <strong style="font-size:15.5px;">${a.title}</strong>
-              <p style="font-size:13px;color:var(--muted);margin-top:4px;">${a.subtitle}</p>
+              <strong style="font-size:15.5px;">${escapeHtml(a.title)}</strong>
+              <p style="font-size:13px;color:var(--muted);margin-top:4px;">${escapeHtml(a.subtitle)}</p>
               <div style="margin-top:8px;font-size:12px;color:#93c5fd;">
-                ${a.num_scenes} scenes · ${a.selected_agents.length} specialists · ${a.pause_at_checkpoints ? "With checkpoints" : "Auto-run"}
+                ${escapeHtml(a.num_scenes)} scenes · ${escapeHtml(a.selected_agents.length)} specialists · ${a.pause_at_checkpoints ? "With checkpoints" : "Auto-run"}
               </div>
             </div>
-            <button class="btn" data-run-auto="${a.id}">Run Automation</button>
+            <button class="btn" data-run-auto="${escapeHtml(a.id)}">Run Automation</button>
           </div>
         </div>
       `).join("");
@@ -834,13 +853,13 @@
       el.innerHTML = allAgents.map(a => `
         <div class="cust-card">
           <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
-            <strong>${a.name} <span class="badge">${a.badge}</span></strong>
+            <strong>${escapeHtml(a.name)} <span class="badge">${escapeHtml(a.badge)}</span></strong>
             <div style="display:flex;gap:8px;">
-              <button class="btn btn-ghost" data-reset="${a.id}">Reset</button>
-              <button class="btn" data-save="${a.id}">Save Persona</button>
+              <button class="btn btn-ghost" data-reset="${escapeHtml(a.id)}">Reset</button>
+              <button class="btn" data-save="${escapeHtml(a.id)}">Save Persona</button>
             </div>
           </div>
-          <textarea rows="2" id="persona-${a.id}">${a.system_persona}</textarea>
+          <textarea rows="2" id="persona-${escapeHtml(a.id)}">${escapeHtml(a.system_persona)}</textarea>
         </div>
       `).join("");
       el.querySelectorAll("[data-save]").forEach(btn => {
@@ -849,9 +868,13 @@
           const persona = document.getElementById(`persona-${id}`).value;
           const resp = await fetch(`/api/agents/team/${id}`, {
             method: "PATCH",
-            headers: { "Content-Type": "application/json" },
+            headers: writeHeaders({ "Content-Type": "application/json" }),
             body: JSON.stringify({ system_persona: persona }),
           });
+          if (resp.status === 401) {
+            alert("Sign in to edit this demo.");
+            return;
+          }
           if (resp.ok) {
             const updated = await resp.json();
             allAgents = allAgents.map(x => x.id === id ? updated : x);
@@ -863,7 +886,11 @@
       el.querySelectorAll("[data-reset]").forEach(btn => {
         btn.addEventListener("click", async () => {
           const id = btn.dataset.reset;
-          const resp = await fetch(`/api/agents/team/${id}/reset`, { method: "POST" });
+          const resp = await fetch(`/api/agents/team/${id}/reset`, { method: "POST", headers: writeHeaders() });
+          if (resp.status === 401) {
+            alert("Sign in to edit this demo.");
+            return;
+          }
           if (resp.ok) {
             const updated = await resp.json();
             allAgents = allAgents.map(x => x.id === id ? updated : x);
@@ -918,7 +945,7 @@
       partEl.style.display = chatIsGroup ? "flex" : "none";
       if (chatIsGroup) {
         partEl.innerHTML = allAgents.map(a => `
-          <button class="member-chip ${chatAgentIds.has(a.id) ? "active" : ""}" data-member="${a.id}">${a.name}</button>
+          <button class="member-chip ${chatAgentIds.has(a.id) ? "active" : ""}" data-member="${escapeHtml(a.id)}">${escapeHtml(a.name)}</button>
         `).join("");
         partEl.querySelectorAll("[data-member]").forEach(chip => {
           chip.addEventListener("click", () => {
@@ -938,7 +965,7 @@
       if (role === "user") {
         div.textContent = content;
       } else {
-        div.innerHTML = `<div class="msg-author" style="color:${color || "#93c5fd"}">${author}</div><div></div>`;
+        div.innerHTML = `<div class="msg-author" style="color:${safeColor(color)}">${escapeHtml(author)}</div><div></div>`;
         div.lastElementChild.textContent = content;
       }
       box.appendChild(div);
@@ -959,7 +986,7 @@
       try {
         const resp = await fetch("/api/agents/chat", {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: writeHeaders({ "Content-Type": "application/json" }),
           body: JSON.stringify({
             agent_ids: Array.from(chatAgentIds),
             message: text,
@@ -1019,8 +1046,8 @@
       document.getElementById("runStatusBadge").textContent = run.status;
       document.getElementById("logsContainer").innerHTML = run.logs.map(l => `
         <div class="log-item">
-          <div class="log-meta"><strong>${l.agent_name}</strong> · ${l.stage} · ${l.timestamp}</div>
-          <div>${l.message}</div>
+          <div class="log-meta"><strong>${escapeHtml(l.agent_name)}</strong> · ${escapeHtml(l.stage)} · ${escapeHtml(l.timestamp)}</div>
+          <div>${escapeHtml(l.message)}</div>
         </div>
       `).join("");
       document.getElementById("checkpointBox").classList.toggle("visible", run.status === "awaiting_approval");
@@ -1045,10 +1072,15 @@
       try {
         const resp = await fetch(`/api/agents/projects/${activeProjectId}/run`, {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: writeHeaders({ "Content-Type": "application/json" }),
           body: JSON.stringify(payload),
         });
-        renderRun(await resp.json());
+        const data = await resp.json();
+        if (!resp.ok) {
+          alert(data.detail || "Sign in to edit this demo.");
+          return;
+        }
+        renderRun(data);
       } finally {
         btn.disabled = false;
         btn.textContent = "Assemble & Run Crew";
@@ -1070,11 +1102,16 @@
       if (!currentRunId) return;
       const resp = await fetch(`/api/agents/runs/${currentRunId}/approve`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: writeHeaders({ "Content-Type": "application/json" }),
         body: JSON.stringify({ approved, feedback: document.getElementById("feedbackInput").value }),
       });
       document.getElementById("feedbackInput").value = "";
-      renderRun(await resp.json());
+      const data = await resp.json();
+      if (!resp.ok) {
+        alert(data.detail || "Sign in to edit this demo.");
+        return;
+      }
+      renderRun(data);
     }
 
     document.getElementById("approveBtn").addEventListener("click", () => sendCheckpoint(true));

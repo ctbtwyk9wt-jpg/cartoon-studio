@@ -29,6 +29,8 @@ def test_studio_page_wires_health_and_render_controls(client):
     response = client.get("/")
     assert response.status_code == 200
     html = response.text
+    assert 'id="demoPill"' in html
+    assert "Demo mode (read-only)" in html
     assert 'id="healthPill"' in html
     assert 'id="readyPill"' in html
     assert 'id="renderBtn"' in html
@@ -36,6 +38,10 @@ def test_studio_page_wires_health_and_render_controls(client):
     assert "/static/studio.css" in html
     assert "/static/studio.js" in html
     assert 'rel="icon"' in html
+    assert 'property="og:title"' in html
+    preview = client.get("/og.jpg")
+    assert preview.status_code == 200
+    assert preview.headers["content-type"].startswith("image/jpeg")
 
 
 def test_character_update_and_missing_character(client):
