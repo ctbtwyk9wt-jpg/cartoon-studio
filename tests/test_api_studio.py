@@ -168,6 +168,7 @@ def test_render_without_video_returns_400(client):
     client.post(f"/api/projects/{project['id']}/scenes", json={"dialogue": "silent"})
     response = client.post(f"/api/projects/{project['id']}/render")
     assert response.status_code == 400
+    assert "video" in response.json()["detail"].lower()
     client.delete(f"/api/projects/{project['id']}")
 
 

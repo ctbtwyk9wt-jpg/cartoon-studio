@@ -374,10 +374,10 @@ def _merge_scenes_with_transitions(
 
 def render_project(project: dict[str, Any], output_path: Path) -> dict[str, Any]:
     """Полный рендер проекта v2: сцены + SFX + xfade + LUT + лого + субтитры + ducking + интро/аутро."""
-    ffmpeg = get_ffmpeg_path()
     ready_scenes = [s for s in project.get("scenes", []) if s.get("video_path") and Path(s["video_path"]).exists()]
     if not ready_scenes:
         raise ValueError("No scenes have an uploaded video file.")
+    ffmpeg = get_ffmpeg_path()
 
     fmt = project.get("format", "shorts")
     width, height = PRESETS.get(fmt, PRESETS["shorts"])
