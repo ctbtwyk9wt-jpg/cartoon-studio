@@ -17,6 +17,7 @@ from app.demo_seed import seed_demo_workspace
 from app.errors import register_exception_handlers
 from app.logging_config import configure_logging
 from app.middleware import RequestContextMiddleware
+from app.rate_limit import ExpensiveRouteRateLimitMiddleware
 from app.routes_agents import router as agents_router
 from app.routes_health import router as health_router
 from app.routes_studio import router as studio_router
@@ -43,6 +44,7 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
 
 app = FastAPI(title="Cartoon Studio", version="2.1.0", lifespan=lifespan)
 app.add_middleware(RequestContextMiddleware)
+app.add_middleware(ExpensiveRouteRateLimitMiddleware)
 register_exception_handlers(app)
 app.include_router(health_router)
 app.include_router(studio_router)

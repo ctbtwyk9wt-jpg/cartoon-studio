@@ -467,7 +467,5 @@ def api_download_output(project_id: str) -> FileResponse:
     proj = db.get_project(project_id)
     if not proj or not proj.get("output_path"):
         raise HTTPException(status_code=404, detail="Rendered video is not available yet")
-    path = Path(proj["output_path"])
-    if not path.exists():
-        raise HTTPException(status_code=404, detail="Rendered video file was not found on disk")
+    path = _resolve_stored_media(proj.get("output_path"))
     return FileResponse(path, media_type="video/mp4", filename=f"{project_id}_cartoon.mp4")

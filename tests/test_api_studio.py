@@ -210,6 +210,18 @@ def test_download_missing_output_returns_404(client):
     client.delete(f"/api/projects/{project['id']}")
 
 
+def test_download_rejects_output_outside_storage(client, tmp_path):
+    from app import db
+
+    project = client.post("/api/projects", json={"title": "Unsafe output"}).json()
+    outsider = tmp_path / "secret.mp4"
+    outsider.write_bytes(b"nope")
+    db.update_project(project["id"], {"output_path": str(outsider)})
+    response = client.get(f"/api/projects/{project['id']}/output")
+    assert response.status_code == 404
+    client.delete(f"/api/projects/{project['id']}")
+
+
 def test_index_page_is_served(client):
     response = client.get("/")
     assert response.status_code == 200
