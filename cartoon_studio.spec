@@ -12,6 +12,7 @@ a = Analysis(
         ("app/static/agents.html", "app/static"),
         ("app/static/studio.css", "app/static"),
         ("app/static/studio.js", "app/static"),
+        ("app/static/og.jpg", "app/static"),
     ],
     hiddenimports=[
         "uvicorn.logging",

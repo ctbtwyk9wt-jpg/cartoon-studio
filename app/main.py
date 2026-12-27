@@ -13,6 +13,7 @@ from fastapi.staticfiles import StaticFiles
 
 from app import db
 from app.config import STATIC_DIR, get_settings
+from app.demo_seed import seed_demo_workspace
 from app.errors import register_exception_handlers
 from app.logging_config import configure_logging
 from app.middleware import RequestContextMiddleware
@@ -28,8 +29,10 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
     configure_logging()
     settings = get_settings()
     if settings.app_env == "production" and not settings.database_url:
-        raise RuntimeError("DATABASE_URL is required when APP_ENV=production")
+        logger.warning("DATABASE_URL is unset; falling back to SQLite for this process")
     db.init_db()
+    if settings.app_env != "test":
+        seed_demo_workspace()
     logger.info("application_started", extra={"path": settings.app_env})
     try:
         yield

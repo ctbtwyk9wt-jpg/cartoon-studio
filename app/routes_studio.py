@@ -204,6 +204,14 @@ def studio_js() -> FileResponse:
     return FileResponse(js_file, media_type="text/javascript")
 
 
+@router.get("/og.jpg", include_in_schema=False)
+def studio_og_image() -> FileResponse:
+    image_file = STATIC_DIR / "og.jpg"
+    if not image_file.is_file():
+        raise HTTPException(status_code=404, detail="og.jpg not found")
+    return FileResponse(image_file, media_type="image/jpeg")
+
+
 @router.get("/api/characters")
 def api_list_characters() -> list[dict[str, Any]]:
     return db.list_characters()
