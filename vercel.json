@@ -1,9 +1,4 @@
 {
-  "$schema": "https://openapi.vercel.sh/vercel.json",
-  "functions": {
-    "app/main.py": {
-      "maxDuration": 60,
-      "includeFiles": "app/static/**"
-    }
-  }
+  "framework": null,
+  "outputDirectory": "demo_dist"
 }

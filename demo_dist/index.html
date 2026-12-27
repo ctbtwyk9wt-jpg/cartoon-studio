@@ -1,0 +1,246 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Cartoon Studio</title>
+  <meta name="theme-color" content="#000000" />
+  <meta property="og:title" content="Cartoon Studio" />
+  <meta property="og:image" content="/og.jpg" />
+  <meta property="og:image:type" content="image/jpeg" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='white'/><text x='16' y='21' text-anchor='middle' font-size='12' font-family='sans-serif' fill='black'>CS</text></svg>" />
+  <link rel="stylesheet" href="/static/studio.css" />
+</head>
+<body>
+  <div class="demo-banner">
+    Interactive web demo of Cartoon Studio.
+    <a href="https://github.com/ctbtwyk9wt-jpg/cartoon-studio">Full FastAPI + PostgreSQL + Docker backend</a>
+  </div>
+  <div class="app">
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-mark">CS</div>
+        <div>
+          <div class="brand-name">Cartoon Studio</div>
+          <div class="brand-sub">AI filmmaking workspace</div>
+        </div>
+      </div>
+
+      <div class="project-switch">
+        <select id="projectSelect" aria-label="Project switcher"></select>
+        <button class="ghost" id="newProjectBtn" type="button">New Project</button>
+      </div>
+
+      <nav class="views" aria-label="Studio views">
+        <button type="button" class="active" data-view="builder">SceneBuilder</button>
+        <button type="button" data-view="storyboard">Storyboard</button>
+        <button type="button" data-view="cast">Cast &amp; Assets</button>
+      </nav>
+
+      <div class="top-actions">
+        <div class="status-pills" id="statusPills">
+          <span class="status-pill" id="demoPill"><span class="dot"></span>Demo mode (read-only)</span>
+          <span class="status-pill" id="healthPill"><span class="dot"></span>health</span>
+          <span class="status-pill" id="readyPill"><span class="dot"></span>ready</span>
+        </div>
+        <button class="icon-btn" id="togglePanelBtn" type="button" title="Toggle side panel">☰</button>
+        <button class="primary" id="renderBtn" type="button">Render</button>
+      </div>
+    </header>
+
+    <div class="workspace" id="workspace">
+      <section class="stage">
+        <div id="view-builder" class="view active">
+          <div class="cinema-wrap">
+            <div class="cinema" id="cinema">
+              <div class="scene-card-visual" id="sceneCard">
+                <div class="scene-kicker">SceneBuilder</div>
+                <h2>Start a scene</h2>
+                <p>Create a project, write a prompt, attach Ingredients, then upload clips or run the AI crew.</p>
+              </div>
+              <video id="cinemaVideo" class="hidden" controls playsinline></video>
+            </div>
+          </div>
+
+          <form class="composer" id="composerForm">
+            <div class="composer-grid">
+              <div>
+                <label for="promptInput">Scene prompt</label>
+                <textarea id="promptInput" placeholder="Describe the shot, action, and visual style…"></textarea>
+              </div>
+              <div>
+                <label for="dialogueInput">Dialogue</label>
+                <textarea id="dialogueInput" placeholder="Spoken line for this scene"></textarea>
+              </div>
+            </div>
+            <div class="composer-toolbar">
+              <div class="chip-row" id="cameraChips"></div>
+              <div class="chip-row" id="ingredientChips"></div>
+            </div>
+            <div class="composer-toolbar">
+              <div class="chip-row">
+                <button class="chip" type="button" id="saveSceneBtn">Save scene</button>
+                <button class="chip" type="button" id="addSceneBtn">Add scene</button>
+                <label class="chip">
+                  Upload clip
+                  <input id="clipUpload" type="file" accept="video/*" class="sr-only" />
+                </label>
+                <label class="chip">
+                  Upload voice
+                  <input id="voiceUpload" type="file" accept="audio/*" class="sr-only" />
+                </label>
+              </div>
+              <div class="chip-row">
+                <button class="chip" type="button" id="generateScriptBtn">Generate storyboard</button>
+                <button class="primary" type="button" id="runAgentBtn">Run AI agent</button>
+              </div>
+            </div>
+          </form>
+
+          <div class="timeline">
+            <div class="timeline-head">
+              <h3>SceneBuilder timeline</h3>
+              <span class="muted" id="timelineMeta">No scenes yet</span>
+            </div>
+            <div class="filmstrip" id="filmstrip"></div>
+          </div>
+        </div>
+
+        <div id="view-storyboard" class="view">
+          <div class="timeline-head">
+            <h3>Storyboard</h3>
+            <button class="ghost" type="button" id="storyboardAddBtn">Add scene</button>
+          </div>
+          <div class="board-grid" id="storyboardGrid"></div>
+        </div>
+
+        <div id="view-cast" class="view">
+          <div class="cast-layout">
+            <div class="panel-card">
+              <h2>Cast / Ingredients</h2>
+              <form id="characterForm" class="field">
+                <input type="hidden" id="charEditId" />
+                <label for="charName">Name</label>
+                <input id="charName" maxlength="120" placeholder="Mira the fox" />
+                <label for="charVisual">Appearance</label>
+                <textarea id="charVisual" rows="3" placeholder="Visual prompt used to keep the character consistent"></textarea>
+                <label for="charStyle">Style</label>
+                <input id="charStyle" maxlength="400" placeholder="3D cartoon, cinematic lighting" />
+                <label for="charVoice">Voice</label>
+                <input id="charVoice" maxlength="300" placeholder="Warm, curious, youthful" />
+                <div class="toolbar" style="margin-top:10px">
+                  <button class="primary" type="submit" id="saveCharBtn">Save character</button>
+                  <button class="ghost" type="button" id="resetCharBtn">Clear</button>
+                </div>
+              </form>
+              <div class="char-grid" id="castList" style="margin-top:14px"></div>
+            </div>
+            <div class="panel-card">
+              <h2>Project assets &amp; render</h2>
+              <div class="field">
+                <label for="ideaInput">Episode idea</label>
+                <textarea id="ideaInput" rows="3"></textarea>
+                <label for="numScenesInput">Scenes to generate</label>
+                <input id="numScenesInput" type="number" min="2" max="20" value="6" />
+                <label for="formatSelect">Format</label>
+                <select id="formatSelect">
+                  <option value="landscape">16:9 landscape</option>
+                  <option value="shorts">9:16 shorts</option>
+                  <option value="square">1:1 square</option>
+                </select>
+                <label for="transitionSelect">Transition</label>
+                <select id="transitionSelect">
+                  <option value="fade">Fade</option>
+                  <option value="dissolve">Dissolve</option>
+                  <option value="none">Cut</option>
+                  <option value="wipeleft">Wipe left</option>
+                  <option value="slideleft">Slide left</option>
+                </select>
+                <label for="colorPresetSelect">Color preset</label>
+                <select id="colorPresetSelect">
+                  <option value="none">Original</option>
+                  <option value="cinematic">Cinematic</option>
+                  <option value="warm_cartoon">Warm cartoon</option>
+                  <option value="vibrant">Vibrant</option>
+                  <option value="soft_pastel">Soft pastel</option>
+                </select>
+              </div>
+              <div class="asset-row"><span>Music</span><label class="chip">Upload<input id="musicUpload" type="file" accept="audio/*" class="sr-only" /></label></div>
+              <div class="asset-row"><span>Logo</span><label class="chip">Upload<input id="logoUpload" type="file" accept="image/*" class="sr-only" /></label></div>
+              <div class="asset-row"><span>Intro</span><label class="chip">Upload<input id="introUpload" type="file" accept="video/*" class="sr-only" /></label></div>
+              <div class="asset-row"><span>Outro</span><label class="chip">Upload<input id="outroUpload" type="file" accept="video/*" class="sr-only" /></label></div>
+              <p class="muted" id="assetStatus">No project assets uploaded yet.</p>
+              <p class="muted"><a href="https://github.com/ctbtwyk9wt-jpg/cartoon-studio" style="color:inherit">Open the full FastAPI studio on GitHub</a></p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <aside class="sidepanel" id="sidepanel">
+        <div class="side-tabs">
+          <button type="button" class="active" data-side="cast">Ingredients</button>
+          <button type="button" data-side="agent">Agent</button>
+          <button type="button" data-side="render">Render</button>
+        </div>
+
+        <div class="side-section active" id="side-cast">
+          <h3>Attach Ingredients</h3>
+          <p class="muted">Select characters to keep appearance consistent across shots.</p>
+          <div class="chip-row" id="sideIngredients"></div>
+          <div id="sideCastCards" class="char-grid"></div>
+        </div>
+
+        <div class="side-section" id="side-agent">
+          <h3>AI script &amp; storyboard</h3>
+          <label for="agentGoal">Agent goal</label>
+          <textarea id="agentGoal" rows="3" placeholder="Plan a short cinematic episode"></textarea>
+          <label for="agentPreset">Automation</label>
+          <select id="agentPreset"></select>
+          <button class="primary" type="button" id="sideRunAgentBtn">Run pipeline</button>
+          <div id="agentStatus" class="muted">No agent run yet.</div>
+          <div id="agentLogs"></div>
+          <div class="toolbar hidden" id="checkpointBar">
+            <button class="primary" type="button" id="approveBtn">Approve</button>
+            <button class="ghost" type="button" id="reviseBtn">Revise</button>
+          </div>
+        </div>
+
+        <div class="side-section" id="side-render">
+          <h3>Render output</h3>
+          <p class="muted" id="renderStatus">Upload scene clips, then render the episode.</p>
+          <a class="ghost hidden" id="downloadLink" download>Download MP4</a>
+          <label><input type="checkbox" id="subsCheck" checked /> Burn subtitles</label>
+          <label><input type="checkbox" id="duckingCheck" checked /> Duck music under dialogue</label>
+        </div>
+      </aside>
+    </div>
+  </div>
+
+  <div class="modal-backdrop" id="projectModal">
+    <form class="modal" id="projectForm">
+      <h2>New Project</h2>
+      <label for="newTitle">Title</label>
+      <input id="newTitle" maxlength="200" value="Untitled episode" />
+      <label for="newIdea">Idea</label>
+      <textarea id="newIdea" rows="3" placeholder="A curious fox finds a map to a floating bakery"></textarea>
+      <label for="newFormat">Format</label>
+      <select id="newFormat">
+        <option value="landscape">16:9 landscape</option>
+        <option value="shorts">9:16 shorts</option>
+        <option value="square">1:1 square</option>
+      </select>
+      <div class="modal-actions">
+        <button class="ghost" type="button" id="cancelProjectBtn">Cancel</button>
+        <button class="primary" type="submit">Create</button>
+      </div>
+    </form>
+  </div>
+
+  <div class="toast" id="toast" role="status"></div>
+  <script src="/static/demo-adapter.js"></script>
+  <script src="/static/studio.js"></script>
+</body>
+</html>
